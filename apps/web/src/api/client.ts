@@ -20,6 +20,8 @@ export interface CreateSessionInput {
   agents: AgentDraft[];
   maxTurns: number;
   maxAgents: number;
+  softCostUsd: number;
+  hardCostUsd: number;
 }
 
 export interface SessionPayload {
@@ -30,6 +32,12 @@ export interface SessionPayload {
 export interface SessionCostSummary {
   usd: number;
   unknown: boolean;
+  tokens: {
+    input: number;
+    output: number;
+    cached: number;
+    thinking: number;
+  };
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -51,6 +59,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify(input),
     }),
+  session: (sessionId: string) =>
+    request<SessionPayload>(`/api/sessions/${sessionId}`),
   sessionCost: (sessionId: string) =>
     request<SessionCostSummary>(`/api/sessions/${sessionId}/cost`),
   sessionMessages: (sessionId: string) =>

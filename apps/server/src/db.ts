@@ -19,7 +19,23 @@ export function openDb(path: string): Database.Database {
 
 export function migrate(): void {
   const sql = readFileSync(join(__dirname, "schema.sql"), "utf-8");
-  getDb().exec(sql);
+  const database = getDb();
+  database.exec(sql);
+  const columns = new Set(
+    (database.pragma("table_info(sessions)") as Array<{ name: string }>).map(
+      (column) => column.name
+    )
+  );
+  if (!columns.has("soft_cost_usd")) {
+    database.exec(
+      "ALTER TABLE sessions ADD COLUMN soft_cost_usd REAL NOT NULL DEFAULT 1"
+    );
+  }
+  if (!columns.has("hard_cost_usd")) {
+    database.exec(
+      "ALTER TABLE sessions ADD COLUMN hard_cost_usd REAL NOT NULL DEFAULT 5"
+    );
+  }
 }
 
 export function getDb(): Database.Database {

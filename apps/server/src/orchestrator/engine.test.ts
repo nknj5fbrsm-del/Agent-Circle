@@ -18,13 +18,19 @@ const usage: ProviderResult["usage"] = {
   modelVersion: "mock",
 };
 
-function createTestSession(maxTurns = 40, maxAgents = 8) {
+function createTestSession(
+  maxTurns = 40,
+  maxAgents = 8,
+  costs: { softCostUsd?: number; hardCostUsd?: number } = {}
+) {
   return createSession({
     title: "Launch",
     goal: "Plan the product launch",
     topic: "project",
     maxTurns,
     maxAgents,
+    softCostUsd: costs.softCostUsd,
+    hardCostUsd: costs.hardCostUsd,
     agents: [
       {
         name: "Planner",
@@ -298,6 +304,8 @@ describe("OrchestratorEngine", () => {
       }),
     };
     const engine = new OrchestratorEngine(provider);
+    const events: unknown[] = [];
+    engine.events.on("event", (event) => events.push(event));
 
     engine.startSession(session.id);
     await expect(engine.tick(session.id)).rejects.toThrow("provider unavailable");
@@ -306,6 +314,43 @@ describe("OrchestratorEngine", () => {
     expect(listAgents(session.id)[0]).toMatchObject({
       id: agents[0].id,
       status: "error",
+    });
+    expect(events).toContainEqual({ type: "error", payload: "provider unavailable" });
+  });
+
+  it("opens a cost approval gate after reaching the hard limit", async () => {
+    const { session } = createTestSession(40, 8, {
+      softCostUsd: 0.1,
+      hardCostUsd: 0.2,
+    });
+    const paidUsage = {
+      ...usage,
+      inputTokens: 1_000_000,
+      modelVersion: "gemini-2.5-flash",
+    };
+    const provider: LlmProvider = {
+      complete: vi.fn(async () => ({ text: "Kostenpflichtige Antwort.", usage: paidUsage })),
+    };
+    const engine = new OrchestratorEngine(provider);
+
+    engine.startSession(session.id);
+    await engine.tick(session.id);
+
+    expect(getSession(session.id)).toMatchObject({
+      status: "limit_reached",
+      pendingGate: {
+        kind: "continue_cost",
+        summary: expect.stringContaining("Kostenlimit"),
+      },
+    });
+    expect(provider.complete).toHaveBeenCalledTimes(1);
+
+    const gateId = getSession(session.id)?.pendingGate?.id;
+    engine.approveGate(session.id, gateId!);
+    expect(getSession(session.id)).toMatchObject({
+      status: "running",
+      pendingGate: null,
+      hardCostUsd: 5.2,
     });
   });
 

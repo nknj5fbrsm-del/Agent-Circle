@@ -1,6 +1,5 @@
 import type {
   Agent,
-  CostEntry,
   Message,
   PendingGate,
   Session,
@@ -8,7 +7,12 @@ import type {
   SessionStatus,
 } from "@agent-circle/shared";
 import { useCallback, useEffect, useState } from "react";
-import { api, type CreateSessionInput, type TeamTemplate } from "./api/client";
+import {
+  api,
+  type CreateSessionInput,
+  type SessionCostSummary,
+  type TeamTemplate,
+} from "./api/client";
 import { ApprovalDock } from "./components/ApprovalDock";
 import { CostBar } from "./components/CostBar";
 import { Sidebar } from "./components/Sidebar";
@@ -29,16 +33,7 @@ const sessionStatusLabels: Record<SessionStatus, string> = {
   limit_reached: "Limit erreicht",
 };
 
-function applyCostEntry(
-  current: { usd: number; unknown: boolean } | null,
-  entry: CostEntry
-): { usd: number; unknown: boolean } {
-  if (entry.costUsd === null) {
-    return { usd: current?.usd ?? 0, unknown: true };
-  }
-  const base = current?.unknown ? 0 : (current?.usd ?? 0);
-  return { usd: base + entry.costUsd, unknown: current?.unknown ?? false };
-}
+const SESSION_STORAGE_KEY = "agent-circle.session-id";
 
 export default function App() {
   const [templates, setTemplates] = useState<TeamTemplate[]>([]);
@@ -46,13 +41,44 @@ export default function App() {
   const [agents, setAgents] = useState<Agent[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [activeView, setActiveView] = useState<SessionView>("graph");
-  const [cost, setCost] = useState<{ usd: number; unknown: boolean } | null>(null);
+  const [cost, setCost] = useState<SessionCostSummary | null>(null);
   const [busy, setBusy] = useState(false);
+  const [restoring, setRestoring] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     api.templates().then(setTemplates).catch((reason: Error) => setError(reason.message));
   }, []);
+
+  useEffect(() => {
+    const sessionId = localStorage.getItem(SESSION_STORAGE_KEY);
+    if (!sessionId) {
+      setRestoring(false);
+      return;
+    }
+    Promise.all([
+      api.session(sessionId),
+      api.sessionCost(sessionId),
+      api.sessionMessages(sessionId),
+    ])
+      .then(([payload, restoredCost, restoredMessages]) => {
+        setSession(payload.session);
+        setAgents(payload.agents);
+        setCost(restoredCost);
+        setMessages(restoredMessages);
+      })
+      .catch((reason: Error) => {
+        localStorage.removeItem(SESSION_STORAGE_KEY);
+        setError(reason.message);
+      })
+      .finally(() => setRestoring(false));
+  }, []);
+
+  useEffect(() => {
+    if (session?.id) {
+      localStorage.setItem(SESSION_STORAGE_KEY, session.id);
+    }
+  }, [session?.id]);
 
   const handleEvent = useCallback((event: SessionEvent) => {
     if (event.type === "session_updated") {
@@ -68,7 +94,8 @@ export default function App() {
         current ? { ...current, status: "awaiting_approval", pendingGate: gate } : current
       );
     } else if (event.type === "cost_updated") {
-      setCost((current) => applyCostEntry(current, event.payload as CostEntry));
+      const entry = event.payload as { sessionId: string };
+      api.sessionCost(entry.sessionId).then(setCost).catch(() => undefined);
     } else if (event.type === "message_created") {
       const message = event.payload as Message;
       setMessages((current) =>
@@ -128,6 +155,7 @@ export default function App() {
   };
 
   if (!session) {
+    if (restoring) return null;
     return (
       <StartScreen
         templates={templates}
@@ -167,6 +195,12 @@ export default function App() {
         <ApprovalDock gate={session.pendingGate} onDecision={decideGate} busy={busy} />
         <CostBar
           costUsd={cost?.unknown ? null : (cost?.usd ?? null)}
+          tokens={{
+            input: cost?.tokens.input ?? 0,
+            output: cost?.tokens.output ?? 0,
+          }}
+          softCostUsd={session.softCostUsd}
+          hardCostUsd={session.hardCostUsd}
           turnCount={session.turnCount}
           maxTurns={session.maxTurns}
           status={session.status}

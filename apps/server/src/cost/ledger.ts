@@ -66,23 +66,35 @@ export function recordCost(input: RecordCostInput): CostEntry {
 export function sumSessionCost(sessionId: string): {
   usd: number;
   unknown: boolean;
+  tokens: {
+    input: number;
+    output: number;
+    cached: number;
+    thinking: number;
+  };
 } {
   const rows = getDb()
     .prepare(
-      "SELECT cost_usd FROM cost_entries WHERE session_id = ? ORDER BY turn_index ASC"
+      "SELECT cost_usd, usage_json FROM cost_entries WHERE session_id = ? ORDER BY turn_index ASC"
     )
-    .all(sessionId) as Array<{ cost_usd: number | null }>;
+    .all(sessionId) as Array<{ cost_usd: number | null; usage_json: string }>;
 
   let usd = 0;
   let unknown = false;
+  const tokens = { input: 0, output: 0, cached: 0, thinking: 0 };
   for (const row of rows) {
+    const usage = JSON.parse(row.usage_json) as UsageBreakdown;
+    tokens.input += usage.inputTokens;
+    tokens.output += usage.outputTokens;
+    tokens.cached += usage.cachedTokens;
+    tokens.thinking += usage.thinkingTokens;
     if (row.cost_usd === null) {
       unknown = true;
     } else {
       usd += row.cost_usd;
     }
   }
-  return { usd, unknown };
+  return { usd, unknown, tokens };
 }
 
 export function listCostEntries(sessionId: string): CostEntry[] {

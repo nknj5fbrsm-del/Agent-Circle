@@ -8,10 +8,11 @@ import type {
   SessionEvent,
 } from "@agent-circle/shared";
 import type { LlmProvider } from "../providers/types";
-import { recordCost } from "../cost/ledger";
+import { recordCost, sumSessionCost } from "../cost/ledger";
 import {
   clearPendingGate,
   getSession,
+  increaseHardCostLimit,
   increaseMaxTurns,
   incrementTurn,
   insertAgent,
@@ -180,13 +181,20 @@ export class OrchestratorEngine {
         this.requiredString(gate.payload, "focus")
       );
       this.emit({ type: "agent_updated", payload: agent });
-    } else {
+    } else if (gate.kind === "continue_limits") {
       const requested = gate.payload.additionalTurns;
       const additionalTurns =
         typeof requested === "number" && Number.isInteger(requested) && requested > 0
           ? requested
           : DEFAULT_MAX_TURNS;
       increaseMaxTurns(sessionId, additionalTurns);
+    } else {
+      const requested = gate.payload.additionalCostUsd;
+      const additionalCostUsd =
+        typeof requested === "number" && Number.isFinite(requested) && requested > 0
+          ? requested
+          : 5;
+      increaseHardCostLimit(sessionId, additionalCostUsd);
     }
 
     clearPendingGate(sessionId);
@@ -198,8 +206,9 @@ export class OrchestratorEngine {
     if (!session.pendingGate || session.pendingGate.id !== gateId) {
       throw new Error(`Pending gate not found: ${gateId}`);
     }
+    const wasCostGate = session.pendingGate.kind === "continue_cost";
     clearPendingGate(sessionId);
-    return this.setStatus(sessionId, "running");
+    return this.setStatus(sessionId, wasCostGate ? "paused" : "running");
   }
 
   private async runTick(sessionId: string): Promise<void> {
@@ -212,6 +221,10 @@ export class OrchestratorEngine {
     }
     if (session.turnCount >= session.maxTurns) {
       this.reachTurnLimit(session);
+      return;
+    }
+    if (sumSessionCost(sessionId).usd >= session.hardCostUsd) {
+      this.reachCostLimit(session, sumSessionCost(sessionId).usd);
       return;
     }
 
@@ -258,7 +271,10 @@ export class OrchestratorEngine {
       }
 
       session = incrementTurn(sessionId);
-      if (session.status === "running" && session.turnCount >= session.maxTurns) {
+      const totalCost = sumSessionCost(sessionId).usd;
+      if (totalCost >= session.hardCostUsd) {
+        session = this.reachCostLimit(session, totalCost);
+      } else if (session.status === "running" && session.turnCount >= session.maxTurns) {
         session = this.reachTurnLimit(session);
       }
       this.emit({ type: "session_updated", payload: session });
@@ -266,7 +282,10 @@ export class OrchestratorEngine {
       const failedAgent = updateAgentStatus(agent.id, "error");
       const failedSession = updateSessionStatus(sessionId, "paused");
       this.emit({ type: "agent_updated", payload: failedAgent });
-      this.emit({ type: "error", payload: error });
+      this.emit({
+        type: "error",
+        payload: error instanceof Error ? error.message : String(error),
+      });
       this.emit({ type: "session_updated", payload: failedSession });
       throw error;
     } finally {
@@ -283,13 +302,26 @@ export class OrchestratorEngine {
       const gate: PendingGate = {
         id: randomUUID(),
         kind: "continue_limits",
-        summary: `Continue beyond the ${session.maxTurns}-turn limit`,
+        summary: `Über das Limit von ${session.maxTurns} Zügen hinaus fortfahren?`,
         payload: { additionalTurns: DEFAULT_MAX_TURNS },
         createdAt: Date.now(),
       };
       setPendingGate(session.id, gate);
       this.emit({ type: "gate_pending", payload: gate });
     }
+    return this.setStatus(session.id, "limit_reached");
+  }
+
+  private reachCostLimit(session: Session, totalCostUsd: number): Session {
+    const gate: PendingGate = {
+      id: randomUUID(),
+      kind: "continue_cost",
+      summary: `Kostenlimit von $${session.hardCostUsd.toFixed(2)} erreicht (aktuell $${totalCostUsd.toFixed(2)}). Limit um $5.00 erhöhen?`,
+      payload: { additionalCostUsd: 5 },
+      createdAt: Date.now(),
+    };
+    setPendingGate(session.id, gate);
+    this.emit({ type: "gate_pending", payload: gate });
     return this.setStatus(session.id, "limit_reached");
   }
 

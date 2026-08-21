@@ -13,7 +13,12 @@ export type MessageType =
   | "question"
   | "decision"
   | "system";
-export type GateKind = "spawn_agent" | "focus_change" | "finish" | "continue_limits";
+export type GateKind =
+  | "spawn_agent"
+  | "focus_change"
+  | "finish"
+  | "continue_limits"
+  | "continue_cost";
 
 export interface Session {
   id: string;
@@ -23,6 +28,8 @@ export interface Session {
   status: SessionStatus;
   maxTurns: number;
   maxAgents: number;
+  softCostUsd: number;
+  hardCostUsd: number;
   turnCount: number;
   pendingGate?: PendingGate | null;
   createdAt: number;

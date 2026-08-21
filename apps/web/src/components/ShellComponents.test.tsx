@@ -38,6 +38,9 @@ describe("shell components", () => {
         <Sidebar agents={agents} />
         <CostBar
           costUsd={null}
+          tokens={{ input: 1200, output: 300 }}
+          softCostUsd={1}
+          hardCostUsd={5}
           turnCount={3}
           maxTurns={12}
           status="running"
@@ -50,6 +53,8 @@ describe("shell components", () => {
     expect(screen.getAllByText("spricht")).toHaveLength(2);
     expect(screen.getAllByText("wartet")).toHaveLength(2);
     expect(screen.getByText("Kosten unbekannt")).toBeInTheDocument();
+    expect(screen.getByText("Input 1.200 · Output 300")).toBeInTheDocument();
+    expect(screen.getByText("Warnung $1.00 · Stopp $5.00")).toBeInTheDocument();
     expect(screen.getByText("3 / 12 Züge")).toBeInTheDocument();
   });
 

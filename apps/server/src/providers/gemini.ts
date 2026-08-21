@@ -8,6 +8,7 @@ export function buildSystemInstruction(ctx: AgentCompleteContext): string {
     `Session goal: ${ctx.sessionGoal}`,
     `Your role: ${ctx.agentRole}`,
     `Your focus: ${ctx.agentFocus}`,
+    "Antworte auf Deutsch. Formuliere insbesondere alle Gate-Zusammenfassungen auf Deutsch.",
     `Agents (use these ids for focus_change):\n${JSON.stringify(ctx.agents)}`,
     [
       "When approval is required, reply with only one JSON object:",

@@ -25,5 +25,6 @@ describe("Gemini system instruction", () => {
     expect(instruction).toContain("focus_change");
     expect(instruction).toContain("continue_limits");
     expect(instruction).toContain("agent-1");
+    expect(instruction).toContain("Gate-Zusammenfassungen auf Deutsch");
   });
 });

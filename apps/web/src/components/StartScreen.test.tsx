@@ -34,6 +34,8 @@ describe("StartScreen", () => {
         topic: "project",
         maxTurns: 12,
         maxAgents: 4,
+        softCostUsd: 1,
+        hardCostUsd: 5,
         agents: [expect.objectContaining({ name: "Strategin" })],
       })
     );

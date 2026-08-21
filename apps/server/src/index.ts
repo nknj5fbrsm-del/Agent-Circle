@@ -2,12 +2,18 @@ import "dotenv/config";
 import { serve } from "@hono/node-server";
 import { fileURLToPath } from "url";
 import { openDb } from "./db";
-import { loadDefaultPricing } from "./cost/pricing";
+import { loadDefaultPricing, refreshPricingIfDue } from "./cost/pricing";
 import { createSessionApp } from "./routes/sessions";
 
 export function createApp(options?: { dbPath?: string }) {
   openDb(options?.dbPath ?? process.env.DB_PATH ?? "agent-circle.db");
   loadDefaultPricing();
+  void refreshPricingIfDue().catch((error) => {
+    console.warn(
+      "Pricing refresh failed; using defaults:",
+      error instanceof Error ? error.message : String(error)
+    );
+  });
   return createSessionApp();
 }
 
@@ -19,7 +25,7 @@ if (isMain) {
     throw new Error("PORT must be an integer between 1 and 65535");
   }
   const app = createApp();
-  serve({ fetch: app.fetch, port }, () => {
-    console.log(`Agent Circle server listening on http://localhost:${port}`);
+  serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, () => {
+    console.log(`Agent Circle server listening on http://127.0.0.1:${port}`);
   });
 }

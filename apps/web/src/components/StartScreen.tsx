@@ -27,6 +27,8 @@ export function StartScreen({
   const [agents, setAgents] = useState<AgentDraft[]>([]);
   const [maxTurns, setMaxTurns] = useState(12);
   const [maxAgents, setMaxAgents] = useState(4);
+  const [softCostUsd, setSoftCostUsd] = useState(1);
+  const [hardCostUsd, setHardCostUsd] = useState(5);
 
   const selectedTemplate = useMemo(
     () => templates.find((template) => template.id === templateId),
@@ -70,6 +72,8 @@ export function StartScreen({
     goal.trim().length > 0 &&
     agents.length > 0 &&
     agents.length <= maxAgents &&
+    softCostUsd > 0 &&
+    hardCostUsd > softCostUsd &&
     agents.every((agent) => agent.name.trim() && agent.role.trim() && agent.focus.trim());
 
   return (
@@ -100,6 +104,8 @@ export function StartScreen({
             agents,
             maxTurns,
             maxAgents,
+            softCostUsd,
+            hardCostUsd,
           });
         }}
       >
@@ -229,6 +235,26 @@ export function StartScreen({
               min={Math.max(1, agents.length)}
               value={maxAgents}
               onChange={(event) => setMaxAgents(Number(event.target.value))}
+            />
+          </label>
+          <label className="field">
+            <span>Kostenwarnung ($)</span>
+            <input
+              type="number"
+              min={0.01}
+              step={0.01}
+              value={softCostUsd}
+              onChange={(event) => setSoftCostUsd(Number(event.target.value))}
+            />
+          </label>
+          <label className="field">
+            <span>Kostenstopp ($)</span>
+            <input
+              type="number"
+              min={0.02}
+              step={0.01}
+              value={hardCostUsd}
+              onChange={(event) => setHardCostUsd(Number(event.target.value))}
             />
           </label>
         </div>

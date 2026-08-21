@@ -11,6 +11,8 @@ describe("shared types", () => {
       status: "running",
       maxTurns: 40,
       maxAgents: 8,
+      softCostUsd: 1,
+      hardCostUsd: 5,
       turnCount: 0,
       createdAt: 0,
       updatedAt: 0,

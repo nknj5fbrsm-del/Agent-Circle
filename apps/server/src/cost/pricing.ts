@@ -26,6 +26,12 @@ export const HARDCODED_DEFAULTS: Record<string, ModelPricing> = {
     cachedPerMillion: 0.03,
     thinkingPerMillion: 2.5,
   },
+  mock: {
+    inputPerMillion: 0,
+    outputPerMillion: 0,
+    cachedPerMillion: 0,
+    thinkingPerMillion: 0,
+  },
 };
 
 interface PricingJson {
@@ -118,8 +124,12 @@ export function estimateCostUsd(usage: UsageBreakdown): number | null {
   if (!rates) {
     return null;
   }
+  const uncachedInputTokens = Math.max(
+    0,
+    usage.inputTokens - usage.cachedTokens
+  );
   return (
-    (usage.inputTokens * rates.inputPerMillion +
+    (uncachedInputTokens * rates.inputPerMillion +
       usage.outputTokens * rates.outputPerMillion +
       usage.cachedTokens * rates.cachedPerMillion +
       usage.thinkingTokens * rates.thinkingPerMillion) /

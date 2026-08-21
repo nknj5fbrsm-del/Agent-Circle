@@ -37,6 +37,12 @@ describe("ledger", () => {
     const sum = sumSessionCost(session.id);
     expect(sum.usd).toBeCloseTo(0.3, 5);
     expect(sum.unknown).toBe(false);
+    expect(sum.tokens).toEqual({
+      input: 1_000_000,
+      output: 0,
+      cached: 0,
+      thinking: 0,
+    });
   });
 
   it("sets unknown when model not priced", () => {

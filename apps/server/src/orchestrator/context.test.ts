@@ -12,6 +12,8 @@ describe("buildContext", () => {
       status: "running",
       maxTurns: 40,
       maxAgents: 8,
+      softCostUsd: 1,
+      hardCostUsd: 5,
       turnCount: 0,
       pendingGate: null,
       createdAt: 1,

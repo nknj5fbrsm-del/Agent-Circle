@@ -2,6 +2,9 @@ import type { SessionStatus } from "@agent-circle/shared";
 
 interface CostBarProps {
   costUsd: number | null;
+  tokens: { input: number; output: number };
+  softCostUsd: number;
+  hardCostUsd: number;
   turnCount: number;
   maxTurns: number;
   status: SessionStatus;
@@ -12,6 +15,9 @@ interface CostBarProps {
 
 export function CostBar({
   costUsd,
+  tokens,
+  softCostUsd,
+  hardCostUsd,
   turnCount,
   maxTurns,
   status,
@@ -24,9 +30,14 @@ export function CostBar({
 
   return (
     <footer className="cost-bar">
-      <div className="cost-metric">
+      <div className={`cost-metric ${costUsd !== null && costUsd >= softCostUsd ? "cost-warning" : ""}`}>
         <span>Kosten</span>
-        <strong>{costUsd === null ? "Kosten unbekannt" : `$${costUsd.toFixed(4)}`}</strong>
+        <strong>{costUsd === null ? "Kosten unbekannt" : `$${costUsd.toFixed(2)}`}</strong>
+        <small>
+          Input {tokens.input.toLocaleString("de-DE")} · Output{" "}
+          {tokens.output.toLocaleString("de-DE")}
+        </small>
+        <small>Warnung ${softCostUsd.toFixed(2)} · Stopp ${hardCostUsd.toFixed(2)}</small>
       </div>
       <div className="turn-meter">
         <div>

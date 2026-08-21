@@ -7,6 +7,12 @@
       "outputPerMillion": 2.5,
       "cachedPerMillion": 0.03,
       "thinkingPerMillion": 2.5
+    },
+    "mock": {
+      "inputPerMillion": 0,
+      "outputPerMillion": 0,
+      "cachedPerMillion": 0,
+      "thinkingPerMillion": 0
     }
   }
 }

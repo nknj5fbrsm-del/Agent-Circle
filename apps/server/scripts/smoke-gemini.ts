@@ -12,6 +12,14 @@ const result = await provider.complete({
   agentRole: "QA Engineer",
   agentFocus: "verify API wiring",
   topic: "brainstorm",
+  agents: [
+    {
+      id: "smoke-agent",
+      name: "Tester",
+      role: "QA Engineer",
+      focus: "verify API wiring",
+    },
+  ],
   recentMessages: [],
 });
 

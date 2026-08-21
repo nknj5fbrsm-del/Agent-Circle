@@ -22,6 +22,8 @@ interface CreateSessionBody {
   agents?: unknown;
   maxTurns?: unknown;
   maxAgents?: unknown;
+  softCostUsd?: unknown;
+  hardCostUsd?: unknown;
 }
 
 interface AgentInput {
@@ -67,6 +69,21 @@ function positiveInteger(
     throw new ApiError(400, `${field} must be a positive integer`);
   }
   return value;
+}
+
+function positiveNumber(value: unknown, field: string, fallback: number): number {
+  if (value === undefined) {
+    return fallback;
+  }
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+    throw new ApiError(400, `${field} must be a positive number`);
+  }
+  return value;
+}
+
+function envCostDefault(name: "SOFT_COST_USD" | "HARD_COST_USD", fallback: number) {
+  const value = Number(process.env[name] ?? fallback);
+  return Number.isFinite(value) && value > 0 ? value : fallback;
 }
 
 function parseAgents(value: unknown): AgentInput[] | undefined {
@@ -119,10 +136,32 @@ function parseCreateBody(body: CreateSessionBody) {
   }
   const maxTurns = positiveInteger(body.maxTurns, "maxTurns", DEFAULT_MAX_TURNS);
   const maxAgents = positiveInteger(body.maxAgents, "maxAgents", DEFAULT_MAX_AGENTS);
+  const softCostUsd = positiveNumber(
+    body.softCostUsd,
+    "softCostUsd",
+    envCostDefault("SOFT_COST_USD", 1)
+  );
+  const hardCostUsd = positiveNumber(
+    body.hardCostUsd,
+    "hardCostUsd",
+    envCostDefault("HARD_COST_USD", 5)
+  );
   if (agents.length > maxAgents) {
     throw new ApiError(400, "maxAgents cannot be smaller than the initial team");
   }
-  return { title, goal, topic, agents, maxTurns, maxAgents };
+  if (softCostUsd >= hardCostUsd) {
+    throw new ApiError(400, "softCostUsd must be smaller than hardCostUsd");
+  }
+  return {
+    title,
+    goal,
+    topic,
+    agents,
+    maxTurns,
+    maxAgents,
+    softCostUsd,
+    hardCostUsd,
+  };
 }
 
 function sessionPayload(session: Session): { session: Session; agents: Agent[] } {

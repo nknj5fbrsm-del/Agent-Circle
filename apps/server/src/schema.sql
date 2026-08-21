@@ -6,6 +6,8 @@ CREATE TABLE IF NOT EXISTS sessions (
   status TEXT NOT NULL,
   max_turns INTEGER NOT NULL,
   max_agents INTEGER NOT NULL,
+  soft_cost_usd REAL NOT NULL DEFAULT 1,
+  hard_cost_usd REAL NOT NULL DEFAULT 5,
   turn_count INTEGER NOT NULL DEFAULT 0,
   pending_gate_json TEXT,
   created_at INTEGER NOT NULL,

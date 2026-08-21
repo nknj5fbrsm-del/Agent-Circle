@@ -34,6 +34,8 @@ describe("session HTTP API", () => {
       status: "paused",
       maxTurns: 3,
       maxAgents: 6,
+      softCostUsd: 1,
+      hardCostUsd: 5,
     });
     expect(created.agents).toHaveLength(4);
 
@@ -83,6 +85,26 @@ describe("session HTTP API", () => {
 
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ error: expect.any(String) });
+  });
+
+  it("validates and stores custom cost limits", async () => {
+    const app = createSessionApp();
+    const invalid = await app.request("/api/sessions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...input, softCostUsd: 2, hardCostUsd: 1 }),
+    });
+    expect(invalid.status).toBe(400);
+
+    const created = await app.request("/api/sessions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...input, softCostUsd: 0.5, hardCostUsd: 2 }),
+    });
+    expect((await created.json()).session).toMatchObject({
+      softCostUsd: 0.5,
+      hardCostUsd: 2,
+    });
   });
 
   it("approves and rejects pending gates", async () => {

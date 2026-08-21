@@ -16,22 +16,22 @@ export interface TeamTemplate {
 const templates: TeamTemplate[] = [
   {
     id: "brainstorm-4",
-    name: "Brainstorm (4 agents)",
+    name: "Brainstorming (4 Agenten)",
     agents: [
-      { name: "Facilitator", role: "Moderator", focus: "Guide ideation and synthesize themes", avatarKey: "F" },
-      { name: "Explorer", role: "Idea generator", focus: "Generate diverse unconventional options", avatarKey: "E" },
-      { name: "Critic", role: "Constructive critic", focus: "Identify weaknesses and sharpen ideas", avatarKey: "C" },
-      { name: "Builder", role: "Concept developer", focus: "Turn promising ideas into concrete concepts", avatarKey: "B" },
+      { name: "Moderation", role: "Moderator:in", focus: "Ideenprozess leiten und Themen zusammenführen", avatarKey: "M" },
+      { name: "Entdecker:in", role: "Ideengeber:in", focus: "Vielfältige und unkonventionelle Optionen entwickeln", avatarKey: "E" },
+      { name: "Kritiker:in", role: "Konstruktive Kritik", focus: "Schwächen erkennen und Ideen schärfen", avatarKey: "K" },
+      { name: "Konzeptbauer:in", role: "Konzeptentwicklung", focus: "Vielversprechende Ideen konkret ausarbeiten", avatarKey: "B" },
     ],
   },
   {
     id: "project-plan",
-    name: "Project plan",
+    name: "Projektplan",
     agents: [
-      { name: "Planner", role: "Project planner", focus: "Create milestones, sequencing, and ownership", avatarKey: "P" },
-      { name: "Researcher", role: "Domain researcher", focus: "Surface assumptions, constraints, and evidence", avatarKey: "R" },
-      { name: "Risk Lead", role: "Risk analyst", focus: "Identify dependencies, risks, and mitigations", avatarKey: "K" },
-      { name: "Reviewer", role: "Quality reviewer", focus: "Check completeness and practical feasibility", avatarKey: "V" },
+      { name: "Planung", role: "Projektplaner:in", focus: "Meilensteine, Reihenfolge und Verantwortlichkeiten festlegen", avatarKey: "P" },
+      { name: "Recherche", role: "Fachrecherche", focus: "Annahmen, Rahmenbedingungen und Belege sichtbar machen", avatarKey: "R" },
+      { name: "Risikoanalyse", role: "Risikoanalyst:in", focus: "Abhängigkeiten, Risiken und Gegenmaßnahmen identifizieren", avatarKey: "K" },
+      { name: "Qualitätsprüfung", role: "Reviewer:in", focus: "Vollständigkeit und praktische Umsetzbarkeit prüfen", avatarKey: "Q" },
     ],
   },
 ];

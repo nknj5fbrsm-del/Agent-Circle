@@ -19,6 +19,8 @@ interface SessionRow {
   status: SessionStatus;
   max_turns: number;
   max_agents: number;
+  soft_cost_usd: number;
+  hard_cost_usd: number;
   turn_count: number;
   pending_gate_json: string | null;
   created_at: number;
@@ -52,6 +54,8 @@ export interface CreateSessionInput {
   topic: Topic;
   maxTurns: number;
   maxAgents: number;
+  softCostUsd?: number;
+  hardCostUsd?: number;
   agents: Array<{
     name: string;
     role: string;
@@ -81,6 +85,8 @@ function rowToSession(row: SessionRow): Session {
     status: row.status,
     maxTurns: row.max_turns,
     maxAgents: row.max_agents,
+    softCostUsd: row.soft_cost_usd,
+    hardCostUsd: row.hard_cost_usd,
     turnCount: row.turn_count,
     pendingGate,
     createdAt: row.created_at,
@@ -124,8 +130,8 @@ export function createSession(input: CreateSessionInput): {
   const insertSession = db.prepare(`
     INSERT INTO sessions (
       id, title, goal, topic, status, max_turns, max_agents, turn_count,
-      pending_gate_json, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?)
+      soft_cost_usd, hard_cost_usd, pending_gate_json, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, NULL, ?, ?)
   `);
 
   const insertAgent = db.prepare(`
@@ -154,6 +160,8 @@ export function createSession(input: CreateSessionInput): {
       "paused",
       input.maxTurns,
       input.maxAgents,
+      input.softCostUsd ?? 1,
+      input.hardCostUsd ?? 5,
       now,
       now
     );
@@ -348,5 +356,18 @@ export function increaseMaxTurns(
     SET max_turns = max_turns + ?, updated_at = ?
     WHERE id = ?
   `).run(additionalTurns, now, sessionId);
+  return getSession(sessionId)!;
+}
+
+export function increaseHardCostLimit(
+  sessionId: string,
+  additionalCostUsd: number
+): Session {
+  const now = Date.now();
+  getDb().prepare(`
+    UPDATE sessions
+    SET hard_cost_usd = hard_cost_usd + ?, updated_at = ?
+    WHERE id = ?
+  `).run(additionalCostUsd, now, sessionId);
   return getSession(sessionId)!;
 }

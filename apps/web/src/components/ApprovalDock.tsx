@@ -11,6 +11,7 @@ const gateLabels: Record<PendingGate["kind"], string> = {
   focus_change: "Fokus ändern",
   finish: "Session abschließen",
   continue_limits: "Limits überschreiten",
+  continue_cost: "Kostenlimit erhöhen",
 };
 
 export function ApprovalDock({ gate, onDecision, busy = false }: ApprovalDockProps) {
