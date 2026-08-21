@@ -46,8 +46,8 @@ Der Mock-Provider liefert deterministische Antworten inkl. Gate-Payloads — ide
 
 | Limit | UI-Default | Server-Fallback |
 |-------|------------|-----------------|
-| `maxTurns` | 12 | 40 |
-| `maxAgents` | 4 | 8 |
+| `maxTurns` | 100 | 100 |
+| `maxAgents` | 8 | 8 |
 
 Kosten werden nach jedem Turn aus `usageMetadata` berechnet; unbekannte Modelle → „Kosten unbekannt“.
 

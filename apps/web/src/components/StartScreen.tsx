@@ -25,8 +25,8 @@ export function StartScreen({
   const [goal, setGoal] = useState("");
   const [templateId, setTemplateId] = useState("");
   const [agents, setAgents] = useState<AgentDraft[]>([]);
-  const [maxTurns, setMaxTurns] = useState(12);
-  const [maxAgents, setMaxAgents] = useState(4);
+  const [maxTurns, setMaxTurns] = useState(100);
+  const [maxAgents, setMaxAgents] = useState(8);
   const [softCostUsd, setSoftCostUsd] = useState(1);
   const [hardCostUsd, setHardCostUsd] = useState(5);
 

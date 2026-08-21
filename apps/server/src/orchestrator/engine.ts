@@ -26,7 +26,7 @@ import {
 } from "../repos/sessions";
 import { buildContext } from "./context";
 
-export const DEFAULT_MAX_TURNS = 40;
+export const DEFAULT_MAX_TURNS = 100;
 export const DEFAULT_MAX_AGENTS = 8;
 
 const gateKinds = new Set<GateKind>([

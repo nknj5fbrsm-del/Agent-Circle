@@ -17,7 +17,7 @@ export function buildSystemInstruction(ctx: AgentCompleteContext): string {
       'spawn_agent: {"name":"...","role":"...","focus":"...","avatarKey":"optional"}',
       'focus_change: {"agentId":"an id from Agents","focus":"..."}',
       "finish: {}",
-      'continue_limits: {"additionalTurns":40}',
+      'continue_limits: {"additionalTurns":100}',
       "Otherwise, reply with the next discussion message and no gate JSON.",
     ].join("\n"),
   ].join("\n\n");
