@@ -75,7 +75,7 @@ export function StartScreen({
   return (
     <main className="start-screen">
       <section className="start-intro">
-        <span className="eyebrow">Agent Circle · Multi-Agent Workspace</span>
+        <span className="eyebrow">Agent Circle · Multi-Agent-Arbeitsraum</span>
         <h1>Ein Ziel. Ein Team.<br />Mehr Perspektiven.</h1>
         <p>
           Stelle ein spezialisiertes Agententeam zusammen und beobachte, wie es
@@ -214,7 +214,7 @@ export function StartScreen({
 
         <div className="limit-row">
           <label className="field">
-            <span>Max. Turns</span>
+            <span>Max. Züge</span>
             <input
               type="number"
               min={1}

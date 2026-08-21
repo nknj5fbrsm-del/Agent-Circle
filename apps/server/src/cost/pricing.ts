@@ -8,6 +8,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 
 /**
  * Paid-tier rates locked from Google Gemini API pricing.
+ * Mirror: pricing.defaults.json (refresh via refreshPricingIfDue, not live HTML scrape).
  * Source: https://ai.google.dev/gemini-api/docs/pricing — as of 2026-08-21
  * gemini-2.5-flash: $0.30/1M input, $2.50/1M output (incl. thinking), $0.03/1M cached
  */

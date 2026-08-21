@@ -6,9 +6,12 @@
     "apps/*"
   ],
   "scripts": {
+    "dev": "concurrently -k -n server,web -c blue,green \"npm run dev -w @agent-circle/server\" \"npm run dev -w @agent-circle/web\"",
+    "dev:open": "concurrently -k -n server,web -c blue,green \"npm run dev -w @agent-circle/server\" \"npm run dev -w @agent-circle/web -- --open\"",
     "test": "vitest run"
   },
   "devDependencies": {
+    "concurrently": "^9.2.1",
     "vitest": "^3.2.4"
   }
 }

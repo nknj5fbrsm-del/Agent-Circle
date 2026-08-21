@@ -2,9 +2,9 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "API Server (Auto Start)",
+      "label": "Dev Server (Auto Start)",
       "type": "shell",
-      "command": "npm run dev -w @agent-circle/server",
+      "command": "npm run dev:open",
       "isBackground": true,
       "runOptions": { "runOn": "folderOpen" },
       "presentation": { "reveal": "silent", "panel": "dedicated", "focus": false },
@@ -14,24 +14,7 @@
         "background": {
           "activeOnStart": true,
           "beginsPattern": ".+",
-          "endsPattern": "listening on"
-        }
-      }
-    },
-    {
-      "label": "Web App (Auto Start)",
-      "type": "shell",
-      "command": "npm run dev -w @agent-circle/web -- --open",
-      "isBackground": true,
-      "runOptions": { "runOn": "folderOpen" },
-      "presentation": { "reveal": "silent", "panel": "dedicated", "focus": false },
-      "problemMatcher": {
-        "owner": "custom",
-        "pattern": [{ "regexp": ".+" }],
-        "background": {
-          "activeOnStart": true,
-          "beginsPattern": ".+",
-          "endsPattern": "ready in|Local:"
+          "endsPattern": "listening on|ready in|Local:"
         }
       }
     }
