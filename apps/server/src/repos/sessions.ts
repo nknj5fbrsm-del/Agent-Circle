@@ -36,6 +36,16 @@ interface AgentRow {
   sort_order: number;
 }
 
+interface MessageRow {
+  id: string;
+  session_id: string;
+  from_agent_id: string | null;
+  to_agent_id: string | null;
+  type: MessageType;
+  body: string;
+  created_at: number;
+}
+
 export interface CreateSessionInput {
   title: string;
   goal: string;
@@ -88,6 +98,18 @@ function rowToAgent(row: AgentRow): Agent {
     avatarKey: row.avatar_key,
     status: row.status,
     sortOrder: row.sort_order,
+  };
+}
+
+function rowToMessage(row: MessageRow): Message {
+  return {
+    id: row.id,
+    sessionId: row.session_id,
+    fromAgentId: row.from_agent_id,
+    toAgentId: row.to_agent_id,
+    type: row.type,
+    body: row.body,
+    createdAt: row.created_at,
   };
 }
 
@@ -170,6 +192,62 @@ export function listAgents(sessionId: string): Agent[] {
   return rows.map(rowToAgent);
 }
 
+export function insertAgent(
+  sessionId: string,
+  input: { name: string; role: string; focus: string; avatarKey: string }
+): Agent {
+  const db = getDb();
+  const agent: Agent = {
+    id: randomUUID(),
+    sessionId,
+    ...input,
+    status: "waiting",
+    sortOrder: listAgents(sessionId).length,
+  };
+  db.prepare(`
+    INSERT INTO agents (
+      id, session_id, name, role, focus, avatar_key, status, sort_order
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    agent.id,
+    agent.sessionId,
+    agent.name,
+    agent.role,
+    agent.focus,
+    agent.avatarKey,
+    agent.status,
+    agent.sortOrder
+  );
+  return agent;
+}
+
+export function updateAgentStatus(
+  agentId: string,
+  status: AgentStatus
+): Agent {
+  const db = getDb();
+  db.prepare("UPDATE agents SET status = ? WHERE id = ?").run(status, agentId);
+  const row = db
+    .prepare("SELECT * FROM agents WHERE id = ?")
+    .get(agentId) as AgentRow | undefined;
+  if (!row) {
+    throw new Error(`Agent not found: ${agentId}`);
+  }
+  return rowToAgent(row);
+}
+
+export function updateAgentFocus(agentId: string, focus: string): Agent {
+  const db = getDb();
+  db.prepare("UPDATE agents SET focus = ? WHERE id = ?").run(focus, agentId);
+  const row = db
+    .prepare("SELECT * FROM agents WHERE id = ?")
+    .get(agentId) as AgentRow | undefined;
+  if (!row) {
+    throw new Error(`Agent not found: ${agentId}`);
+  }
+  return rowToAgent(row);
+}
+
 export function insertMessage(input: InsertMessageInput): Message {
   const db = getDb();
   const id = randomUUID();
@@ -203,6 +281,15 @@ export function insertMessage(input: InsertMessageInput): Message {
     body: input.body,
     createdAt,
   };
+}
+
+export function listMessages(sessionId: string): Message[] {
+  const rows = getDb()
+    .prepare(
+      "SELECT * FROM messages WHERE session_id = ? ORDER BY created_at ASC, rowid ASC"
+    )
+    .all(sessionId) as MessageRow[];
+  return rows.map(rowToMessage);
 }
 
 export function setPendingGate(sessionId: string, gate: PendingGate): Session {
@@ -247,5 +334,19 @@ export function incrementTurn(sessionId: string): Session {
     SET turn_count = turn_count + 1, updated_at = ?
     WHERE id = ?
   `).run(now, sessionId);
+  return getSession(sessionId)!;
+}
+
+export function increaseMaxTurns(
+  sessionId: string,
+  additionalTurns: number
+): Session {
+  const db = getDb();
+  const now = Date.now();
+  db.prepare(`
+    UPDATE sessions
+    SET max_turns = max_turns + ?, updated_at = ?
+    WHERE id = ?
+  `).run(additionalTurns, now, sessionId);
   return getSession(sessionId)!;
 }
