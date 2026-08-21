@@ -1,0 +1,12 @@
+{
+  "source": "https://ai.google.dev/gemini-api/docs/pricing",
+  "asOf": "2026-08-21",
+  "models": {
+    "gemini-2.5-flash": {
+      "inputPerMillion": 0.3,
+      "outputPerMillion": 2.5,
+      "cachedPerMillion": 0.03,
+      "thinkingPerMillion": 2.5
+    }
+  }
+}
