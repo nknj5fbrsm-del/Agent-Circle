@@ -130,6 +130,44 @@ describe("OrchestratorEngine", () => {
     expect(provider.complete).toHaveBeenCalledTimes(1);
   });
 
+  it("preserves awaiting_approval when pausing during a pending gate", async () => {
+    const { session } = createTestSession();
+    const provider: LlmProvider = {
+      complete: vi.fn(async () => ({
+        text: JSON.stringify({
+          gate: "spawn_agent",
+          summary: "Add a researcher",
+          payload: {
+            name: "Researcher",
+            role: "Research",
+            focus: "Validate market assumptions",
+          },
+        }),
+        usage,
+      })),
+    };
+    const engine = new OrchestratorEngine(provider);
+
+    engine.startSession(session.id);
+    await engine.tick(session.id);
+
+    const gateBefore = getSession(session.id)?.pendingGate;
+    expect(gateBefore).toBeDefined();
+
+    const paused = engine.pause(session.id);
+    expect(paused.status).toBe("awaiting_approval");
+    expect(getSession(session.id)).toMatchObject({
+      status: "awaiting_approval",
+      pendingGate: gateBefore,
+    });
+
+    expect(() => engine.resume(session.id)).toThrow(/pending gate/i);
+    expect(getSession(session.id)).toMatchObject({
+      status: "awaiting_approval",
+      pendingGate: gateBefore,
+    });
+  });
+
   it("auto-rejects a spawn gate when maxAgents is reached", async () => {
     const { session } = createTestSession(40, 2);
     const provider: LlmProvider = {

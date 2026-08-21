@@ -53,3 +53,10 @@
 - Targeted orchestrator/provider suite: 5 files, 16 tests passed.
 - Full `npm test`: 10 files, 25 tests passed.
 - IDE diagnostics: no linter errors in edited files.
+
+## Gate Pause/Resume Fix
+
+- `pause()` is now a no-op while `pendingGate` or `awaiting_approval` is active, so approval state is not overwritten.
+- `resume()` still refuses via `assertNoPendingGate` and leaves the gate intact.
+- Added test: pause during pending gate preserves `awaiting_approval`; resume does not clear gate.
+- Engine suite: 1 file, 12 tests passed.

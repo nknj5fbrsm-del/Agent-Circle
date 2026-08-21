@@ -116,6 +116,10 @@ export class OrchestratorEngine {
   }
 
   pause(sessionId: string): Session {
+    const session = this.requireSession(sessionId);
+    if (session.pendingGate || session.status === "awaiting_approval") {
+      return session;
+    }
     return this.setStatus(sessionId, "paused");
   }
 
