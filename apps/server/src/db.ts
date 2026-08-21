@@ -12,6 +12,7 @@ export function openDb(path: string): Database.Database {
     db.close();
   }
   db = new Database(path);
+  db.pragma("foreign_keys = ON");
   migrate();
   return db;
 }
