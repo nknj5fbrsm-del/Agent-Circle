@@ -1,4 +1,4 @@
-import type { Agent, Session, Topic } from "@agent-circle/shared";
+import type { Agent, Message, Session, Topic } from "@agent-circle/shared";
 
 export interface AgentDraft {
   name: string;
@@ -53,6 +53,8 @@ export const api = {
     }),
   sessionCost: (sessionId: string) =>
     request<SessionCostSummary>(`/api/sessions/${sessionId}/cost`),
+  sessionMessages: (sessionId: string) =>
+    request<Message[]>(`/api/sessions/${sessionId}/messages`),
   action: (sessionId: string, action: "start" | "pause" | "resume" | "stop") =>
     request<Session>(`/api/sessions/${sessionId}/${action}`, { method: "POST" }),
   decideGate: (sessionId: string, gateId: string, decision: "approve" | "reject") =>

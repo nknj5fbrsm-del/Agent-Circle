@@ -1,6 +1,7 @@
 import type {
   Agent,
   CostEntry,
+  Message,
   PendingGate,
   Session,
   SessionEvent,
@@ -12,6 +13,11 @@ import { ApprovalDock } from "./components/ApprovalDock";
 import { CostBar } from "./components/CostBar";
 import { Sidebar } from "./components/Sidebar";
 import { StartScreen } from "./components/StartScreen";
+import { ViewSwitch, type SessionView } from "./components/ViewSwitch";
+import { DetailView } from "./components/views/DetailView";
+import { GraphView } from "./components/views/GraphView";
+import { KanbanView } from "./components/views/KanbanView";
+import { TimelineView } from "./components/views/TimelineView";
 import { useSessionEvents } from "./hooks/useSessionEvents";
 
 const sessionStatusLabels: Record<SessionStatus, string> = {
@@ -38,6 +44,8 @@ export default function App() {
   const [templates, setTemplates] = useState<TeamTemplate[]>([]);
   const [session, setSession] = useState<Session | null>(null);
   const [agents, setAgents] = useState<Agent[]>([]);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [activeView, setActiveView] = useState<SessionView>("graph");
   const [cost, setCost] = useState<{ usd: number; unknown: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -61,6 +69,11 @@ export default function App() {
       );
     } else if (event.type === "cost_updated") {
       setCost((current) => applyCostEntry(current, event.payload as CostEntry));
+    } else if (event.type === "message_created") {
+      const message = event.payload as Message;
+      setMessages((current) =>
+        current.some((item) => item.id === message.id) ? current : [...current, message]
+      );
     } else if (event.type === "error") {
       const payload = event.payload as { message?: string } | string;
       setError(typeof payload === "string" ? payload : payload.message ?? "Sessionfehler");
@@ -72,6 +85,7 @@ export default function App() {
   useEffect(() => {
     if (!session?.id) return;
     api.sessionCost(session.id).then(setCost).catch(() => setCost(null));
+    api.sessionMessages(session.id).then(setMessages).catch(() => setMessages([]));
   }, [session?.id]);
 
   const startSession = async (input: CreateSessionInput) => {
@@ -81,6 +95,8 @@ export default function App() {
       const created = await api.createSession(input);
       setSession(created.session);
       setAgents(created.agents);
+      setMessages([]);
+      setActiveView("graph");
       setSession(await api.action(created.session.id, "start"));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Session konnte nicht starten");
@@ -137,10 +153,14 @@ export default function App() {
         </header>
         <main className="stage">
           <div className="stage-grid" aria-hidden="true" />
-          <div className="stage-placeholder">
-            <span>Ansicht folgt in Task 8</span>
-            <strong>Die Session läuft.</strong>
-            <p>{session.goal}</p>
+          <div className="stage-content">
+            <ViewSwitch active={activeView} onChange={setActiveView} />
+            <div className="stage-panel" role="tabpanel">
+              {activeView === "graph" && <GraphView agents={agents} messages={messages} />}
+              {activeView === "timeline" && <TimelineView agents={agents} messages={messages} />}
+              {activeView === "kanban" && <KanbanView />}
+              {activeView === "detail" && <DetailView />}
+            </div>
           </div>
         </main>
         {error && <div className="shell-error" role="alert">{error}</div>}

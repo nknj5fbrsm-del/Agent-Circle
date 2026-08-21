@@ -11,6 +11,7 @@ import {
   createSession,
   getSession,
   listAgents,
+  listMessages,
 } from "../repos/sessions";
 
 interface CreateSessionBody {
@@ -204,6 +205,12 @@ export function createSessionApp(options?: {
     const id = c.req.param("id");
     requireSession(id);
     return c.json(sumSessionCost(id));
+  });
+
+  app.get("/api/sessions/:id/messages", (c) => {
+    const id = c.req.param("id");
+    requireSession(id);
+    return c.json(listMessages(id));
   });
 
   app.post("/api/sessions/:id/:action", (c) => {

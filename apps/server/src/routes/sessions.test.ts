@@ -133,6 +133,21 @@ describe("session HTTP API", () => {
     expect((await approved.json()).status).toBe("done");
   });
 
+  it("returns session messages", async () => {
+    const app = createSessionApp();
+    const createdResponse = await app.request("/api/sessions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(input),
+    });
+    const created = await createdResponse.json();
+    const id = created.session.id as string;
+
+    const response = await app.request(`/api/sessions/${id}/messages`);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual([]);
+  });
+
   it("streams engine events as SSE", async () => {
     const app = createSessionApp();
     const createdResponse = await app.request("/api/sessions", {
