@@ -50,7 +50,7 @@ describe("shell components", () => {
     expect(screen.getAllByText("spricht")).toHaveLength(2);
     expect(screen.getAllByText("wartet")).toHaveLength(2);
     expect(screen.getByText("Kosten unbekannt")).toBeInTheDocument();
-    expect(screen.getByText("3 / 12 Turns")).toBeInTheDocument();
+    expect(screen.getByText("3 / 12 Züge")).toBeInTheDocument();
   });
 
   it("submits a gate decision", async () => {
@@ -64,7 +64,7 @@ describe("shell components", () => {
     const onDecision = vi.fn();
     render(<ApprovalDock gate={gate} onDecision={onDecision} />);
 
-    await userEvent.click(screen.getByRole("button", { name: "Freigeben" }));
+    await userEvent.click(screen.getByRole("button", { name: "OK" }));
     expect(onDecision).toHaveBeenCalledWith("approve");
   });
 });

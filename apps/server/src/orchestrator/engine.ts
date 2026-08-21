@@ -227,13 +227,13 @@ export class OrchestratorEngine {
       const result = await this.provider.complete(
         buildContext(session, agent, agents, listMessages(sessionId))
       );
-      recordCost({
+      const costEntry = recordCost({
         sessionId,
         turnIndex: session.turnCount,
         agentId: agent.id,
         usage: result.usage,
       });
-      this.emit({ type: "cost_updated", payload: result.usage });
+      this.emit({ type: "cost_updated", payload: costEntry });
 
       const proposal = parseGateProposal(result.text);
       if (proposal && isValidGateProposal(proposal, agents)) {

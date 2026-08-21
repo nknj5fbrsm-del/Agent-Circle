@@ -31,7 +31,7 @@ export function CostBar({
       <div className="turn-meter">
         <div>
           <span>Fortschritt</span>
-          <strong>{turnCount} / {maxTurns} Turns</strong>
+          <strong>{turnCount} / {maxTurns} Züge</strong>
         </div>
         <div className="meter-track">
           <span style={{ width: `${Math.min(100, (turnCount / maxTurns) * 100)}%` }} />
@@ -47,7 +47,7 @@ export function CostBar({
           {isPaused ? "Weiter" : "Pause"}
         </button>
         <button className="button-danger" type="button" disabled={isFinished} onClick={onStop}>
-          Stop
+          Stopp
         </button>
       </div>
     </footer>

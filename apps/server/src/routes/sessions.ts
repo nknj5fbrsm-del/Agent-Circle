@@ -6,6 +6,7 @@ import { getTemplate, listTemplates, suggestTeam } from "../orchestrator/templat
 import { createGeminiProvider } from "../providers/gemini";
 import { createMockProvider } from "../providers/mock";
 import type { LlmProvider } from "../providers/types";
+import { sumSessionCost } from "../cost/ledger";
 import {
   createSession,
   getSession,
@@ -197,6 +198,12 @@ export function createSessionApp(options?: {
 
   app.get("/api/sessions/:id", (c) => {
     return c.json(sessionPayload(requireSession(c.req.param("id"))));
+  });
+
+  app.get("/api/sessions/:id/cost", (c) => {
+    const id = c.req.param("id");
+    requireSession(id);
+    return c.json(sumSessionCost(id));
   });
 
   app.post("/api/sessions/:id/:action", (c) => {

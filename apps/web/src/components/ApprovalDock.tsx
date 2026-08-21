@@ -28,7 +28,7 @@ export function ApprovalDock({ gate, onDecision, busy = false }: ApprovalDockPro
           Ablehnen
         </button>
         <button type="button" className="button-approve" disabled={busy} onClick={() => onDecision("approve")}>
-          Freigeben
+          OK
         </button>
       </div>
     </section>

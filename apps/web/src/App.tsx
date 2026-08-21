@@ -1,4 +1,11 @@
-import type { Agent, PendingGate, Session, SessionEvent } from "@agent-circle/shared";
+import type {
+  Agent,
+  CostEntry,
+  PendingGate,
+  Session,
+  SessionEvent,
+  SessionStatus,
+} from "@agent-circle/shared";
 import { useCallback, useEffect, useState } from "react";
 import { api, type CreateSessionInput, type TeamTemplate } from "./api/client";
 import { ApprovalDock } from "./components/ApprovalDock";
@@ -7,11 +14,31 @@ import { Sidebar } from "./components/Sidebar";
 import { StartScreen } from "./components/StartScreen";
 import { useSessionEvents } from "./hooks/useSessionEvents";
 
+const sessionStatusLabels: Record<SessionStatus, string> = {
+  running: "Läuft",
+  paused: "Pausiert",
+  awaiting_approval: "Freigabe ausstehend",
+  done: "Abgeschlossen",
+  error: "Fehler",
+  limit_reached: "Limit erreicht",
+};
+
+function applyCostEntry(
+  current: { usd: number; unknown: boolean } | null,
+  entry: CostEntry
+): { usd: number; unknown: boolean } {
+  if (entry.costUsd === null) {
+    return { usd: current?.usd ?? 0, unknown: true };
+  }
+  const base = current?.unknown ? 0 : (current?.usd ?? 0);
+  return { usd: base + entry.costUsd, unknown: current?.unknown ?? false };
+}
+
 export default function App() {
   const [templates, setTemplates] = useState<TeamTemplate[]>([]);
   const [session, setSession] = useState<Session | null>(null);
   const [agents, setAgents] = useState<Agent[]>([]);
-  const [costUsd] = useState<number | null>(null);
+  const [cost, setCost] = useState<{ usd: number; unknown: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -32,6 +59,8 @@ export default function App() {
       setSession((current) =>
         current ? { ...current, status: "awaiting_approval", pendingGate: gate } : current
       );
+    } else if (event.type === "cost_updated") {
+      setCost((current) => applyCostEntry(current, event.payload as CostEntry));
     } else if (event.type === "error") {
       const payload = event.payload as { message?: string } | string;
       setError(typeof payload === "string" ? payload : payload.message ?? "Sessionfehler");
@@ -39,6 +68,11 @@ export default function App() {
   }, []);
 
   useSessionEvents(session?.id ?? null, handleEvent);
+
+  useEffect(() => {
+    if (!session?.id) return;
+    api.sessionCost(session.id).then(setCost).catch(() => setCost(null));
+  }, [session?.id]);
 
   const startSession = async (input: CreateSessionInput) => {
     setBusy(true);
@@ -94,11 +128,11 @@ export default function App() {
       <section className="workspace">
         <header className="workspace-header">
           <div>
-            <span className="eyebrow">Live Session · {session.topic === "project" ? "Projekt" : "Brainstorm"}</span>
+            <span className="eyebrow">Live-Sitzung · {session.topic === "project" ? "Projekt" : "Brainstorm"}</span>
             <h1>{session.title}</h1>
           </div>
           <div className={`session-status status-${session.status}`}>
-            <i />{session.status.replace("_", " ")}
+            <i />{sessionStatusLabels[session.status]}
           </div>
         </header>
         <main className="stage">
@@ -112,7 +146,7 @@ export default function App() {
         {error && <div className="shell-error" role="alert">{error}</div>}
         <ApprovalDock gate={session.pendingGate} onDecision={decideGate} busy={busy} />
         <CostBar
-          costUsd={costUsd}
+          costUsd={cost?.unknown ? null : (cost?.usd ?? null)}
           turnCount={session.turnCount}
           maxTurns={session.maxTurns}
           status={session.status}

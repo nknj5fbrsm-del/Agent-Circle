@@ -27,6 +27,11 @@ export interface SessionPayload {
   agents: Agent[];
 }
 
+export interface SessionCostSummary {
+  usd: number;
+  unknown: boolean;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
     ...init,
@@ -46,6 +51,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify(input),
     }),
+  sessionCost: (sessionId: string) =>
+    request<SessionCostSummary>(`/api/sessions/${sessionId}/cost`),
   action: (sessionId: string, action: "start" | "pause" | "resume" | "stop") =>
     request<Session>(`/api/sessions/${sessionId}/${action}`, { method: "POST" }),
   decideGate: (sessionId: string, gateId: string, decision: "approve" | "reject") =>
