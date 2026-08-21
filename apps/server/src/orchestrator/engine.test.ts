@@ -218,7 +218,7 @@ describe("OrchestratorEngine", () => {
 
     expect(getSession(session.id)).toMatchObject({
       status: "running",
-      maxTurns: 41,
+      maxTurns: 101,
       pendingGate: null,
     });
   });
