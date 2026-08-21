@@ -5,6 +5,7 @@
   "type": "module",
   "dependencies": {
     "@agent-circle/shared": "*",
+    "@google/genai": "^2.18.0",
     "better-sqlite3": "^11.9.1"
   },
   "devDependencies": {
