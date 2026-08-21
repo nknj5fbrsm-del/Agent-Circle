@@ -1,0 +1,10 @@
+---
+description: Dev-Server Auto-Start für Agent Circle
+alwaysApply: true
+---
+
+# Dev-Server
+
+- API: `npm run dev -w @agent-circle/server` → http://localhost:8787
+- Web: `npm run dev -w @agent-circle/web -- --open` → http://localhost:5173
+- Beide Tasks starten beim Öffnen des Workspace automatisch.

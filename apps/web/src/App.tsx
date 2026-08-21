@@ -1,0 +1,126 @@
+import type { Agent, PendingGate, Session, SessionEvent } from "@agent-circle/shared";
+import { useCallback, useEffect, useState } from "react";
+import { api, type CreateSessionInput, type TeamTemplate } from "./api/client";
+import { ApprovalDock } from "./components/ApprovalDock";
+import { CostBar } from "./components/CostBar";
+import { Sidebar } from "./components/Sidebar";
+import { StartScreen } from "./components/StartScreen";
+import { useSessionEvents } from "./hooks/useSessionEvents";
+
+export default function App() {
+  const [templates, setTemplates] = useState<TeamTemplate[]>([]);
+  const [session, setSession] = useState<Session | null>(null);
+  const [agents, setAgents] = useState<Agent[]>([]);
+  const [costUsd] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.templates().then(setTemplates).catch((reason: Error) => setError(reason.message));
+  }, []);
+
+  const handleEvent = useCallback((event: SessionEvent) => {
+    if (event.type === "session_updated") {
+      setSession(event.payload as Session);
+    } else if (event.type === "agent_updated") {
+      const updated = event.payload as Agent;
+      setAgents((current) =>
+        current.map((agent) => (agent.id === updated.id ? updated : agent))
+      );
+    } else if (event.type === "gate_pending") {
+      const gate = event.payload as PendingGate;
+      setSession((current) =>
+        current ? { ...current, status: "awaiting_approval", pendingGate: gate } : current
+      );
+    } else if (event.type === "error") {
+      const payload = event.payload as { message?: string } | string;
+      setError(typeof payload === "string" ? payload : payload.message ?? "Sessionfehler");
+    }
+  }, []);
+
+  useSessionEvents(session?.id ?? null, handleEvent);
+
+  const startSession = async (input: CreateSessionInput) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const created = await api.createSession(input);
+      setSession(created.session);
+      setAgents(created.agents);
+      setSession(await api.action(created.session.id, "start"));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Session konnte nicht starten");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const runAction = async (action: "pause" | "resume" | "stop") => {
+    if (!session) return;
+    setError(null);
+    try {
+      setSession(await api.action(session.id, action));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Aktion fehlgeschlagen");
+    }
+  };
+
+  const decideGate = async (decision: "approve" | "reject") => {
+    if (!session?.pendingGate) return;
+    setBusy(true);
+    try {
+      setSession(await api.decideGate(session.id, session.pendingGate.id, decision));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Freigabe fehlgeschlagen");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!session) {
+    return (
+      <StartScreen
+        templates={templates}
+        loading={busy}
+        error={error}
+        onStart={startSession}
+      />
+    );
+  }
+
+  return (
+    <div className="app-shell">
+      <Sidebar agents={agents} gate={session.pendingGate} />
+      <section className="workspace">
+        <header className="workspace-header">
+          <div>
+            <span className="eyebrow">Live Session · {session.topic === "project" ? "Projekt" : "Brainstorm"}</span>
+            <h1>{session.title}</h1>
+          </div>
+          <div className={`session-status status-${session.status}`}>
+            <i />{session.status.replace("_", " ")}
+          </div>
+        </header>
+        <main className="stage">
+          <div className="stage-grid" aria-hidden="true" />
+          <div className="stage-placeholder">
+            <span>Ansicht folgt in Task 8</span>
+            <strong>Die Session läuft.</strong>
+            <p>{session.goal}</p>
+          </div>
+        </main>
+        {error && <div className="shell-error" role="alert">{error}</div>}
+        <ApprovalDock gate={session.pendingGate} onDecision={decideGate} busy={busy} />
+        <CostBar
+          costUsd={costUsd}
+          turnCount={session.turnCount}
+          maxTurns={session.maxTurns}
+          status={session.status}
+          onPause={() => void runAction("pause")}
+          onResume={() => void runAction("resume")}
+          onStop={() => void runAction("stop")}
+        />
+      </section>
+    </div>
+  );
+}
