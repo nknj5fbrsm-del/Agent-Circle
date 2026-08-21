@@ -6,6 +6,12 @@ export interface AgentCompleteContext {
   agentRole: string;
   agentFocus: string;
   topic: "project" | "brainstorm";
+  agents: Array<{
+    id: string;
+    name: string;
+    role: string;
+    focus: string;
+  }>;
   recentMessages: { from: string; body: string; type: string }[];
 }
 

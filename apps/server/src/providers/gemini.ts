@@ -2,12 +2,23 @@ import { GoogleGenAI, type GenerateContentResponseUsageMetadata } from "@google/
 import type { UsageBreakdown } from "@agent-circle/shared";
 import type { AgentCompleteContext, LlmProvider, ProviderResult } from "./types";
 
-function buildSystemInstruction(ctx: AgentCompleteContext): string {
+export function buildSystemInstruction(ctx: AgentCompleteContext): string {
   return [
-    ctx.sessionGoal,
-    ctx.agentRole,
-    ctx.agentFocus,
     `You are ${ctx.agentName} in a ${ctx.topic} session.`,
+    `Session goal: ${ctx.sessionGoal}`,
+    `Your role: ${ctx.agentRole}`,
+    `Your focus: ${ctx.agentFocus}`,
+    `Agents (use these ids for focus_change):\n${JSON.stringify(ctx.agents)}`,
+    [
+      "When approval is required, reply with only one JSON object:",
+      '{"gate":"spawn_agent|focus_change|finish|continue_limits","summary":"...","payload":{...}}',
+      "Payloads:",
+      'spawn_agent: {"name":"...","role":"...","focus":"...","avatarKey":"optional"}',
+      'focus_change: {"agentId":"an id from Agents","focus":"..."}',
+      "finish: {}",
+      'continue_limits: {"additionalTurns":40}',
+      "Otherwise, reply with the next discussion message and no gate JSON.",
+    ].join("\n"),
   ].join("\n\n");
 }
 

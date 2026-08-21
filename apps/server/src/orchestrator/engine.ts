@@ -41,6 +41,42 @@ interface GateProposal {
   payload: Record<string, unknown>;
 }
 
+function hasNonEmptyString(
+  payload: Record<string, unknown>,
+  key: string
+): boolean {
+  return typeof payload[key] === "string" && payload[key].length > 0;
+}
+
+function isValidGateProposal(
+  proposal: GateProposal,
+  agents: Agent[]
+): boolean {
+  if (proposal.gate === "spawn_agent") {
+    return (
+      hasNonEmptyString(proposal.payload, "name") &&
+      hasNonEmptyString(proposal.payload, "role") &&
+      hasNonEmptyString(proposal.payload, "focus")
+    );
+  }
+  if (proposal.gate === "focus_change") {
+    return (
+      hasNonEmptyString(proposal.payload, "agentId") &&
+      hasNonEmptyString(proposal.payload, "focus") &&
+      agents.some((agent) => agent.id === proposal.payload.agentId)
+    );
+  }
+  if (proposal.gate === "continue_limits") {
+    const additionalTurns = proposal.payload.additionalTurns;
+    return (
+      typeof additionalTurns === "number" &&
+      Number.isInteger(additionalTurns) &&
+      additionalTurns > 0
+    );
+  }
+  return true;
+}
+
 /**
  * Models may request approval with raw JSON or a JSON fence:
  * { "gate": "spawn_agent"|"focus_change"|"finish"|"continue_limits",
@@ -75,6 +111,7 @@ export class OrchestratorEngine {
   constructor(private readonly provider: LlmProvider) {}
 
   startSession(sessionId: string): Session {
+    this.assertNoPendingGate(this.requireSession(sessionId));
     return this.setStatus(sessionId, "running");
   }
 
@@ -84,9 +121,7 @@ export class OrchestratorEngine {
 
   resume(sessionId: string): Session {
     const session = this.requireSession(sessionId);
-    if (session.pendingGate) {
-      return session;
-    }
+    this.assertNoPendingGate(session);
     return this.setStatus(sessionId, "running");
   }
 
@@ -121,7 +156,8 @@ export class OrchestratorEngine {
     if (gate.kind === "spawn_agent") {
       const agents = listAgents(sessionId);
       if (agents.length >= session.maxAgents) {
-        throw new Error(`Session agent limit reached: ${session.maxAgents}`);
+        clearPendingGate(sessionId);
+        return this.setStatus(sessionId, "running");
       }
       const name = this.requiredString(gate.payload, "name");
       const agent = insertAgent(sessionId, {
@@ -164,6 +200,9 @@ export class OrchestratorEngine {
 
   private async runTick(sessionId: string): Promise<void> {
     let session = this.requireSession(sessionId);
+    if (session.pendingGate || session.status === "awaiting_approval") {
+      return;
+    }
     if (session.status !== "running") {
       return;
     }
@@ -193,7 +232,7 @@ export class OrchestratorEngine {
       this.emit({ type: "cost_updated", payload: result.usage });
 
       const proposal = parseGateProposal(result.text);
-      if (proposal) {
+      if (proposal && isValidGateProposal(proposal, agents)) {
         const gate: PendingGate = {
           id: randomUUID(),
           kind: proposal.gate,
@@ -221,7 +260,7 @@ export class OrchestratorEngine {
       this.emit({ type: "session_updated", payload: session });
     } catch (error) {
       const failedAgent = updateAgentStatus(agent.id, "error");
-      const failedSession = updateSessionStatus(sessionId, "error");
+      const failedSession = updateSessionStatus(sessionId, "paused");
       this.emit({ type: "agent_updated", payload: failedAgent });
       this.emit({ type: "error", payload: error });
       this.emit({ type: "session_updated", payload: failedSession });
@@ -256,6 +295,14 @@ export class OrchestratorEngine {
       throw new Error(`Session not found: ${sessionId}`);
     }
     return session;
+  }
+
+  private assertNoPendingGate(session: Session): void {
+    if (session.pendingGate || session.status === "awaiting_approval") {
+      throw new Error(
+        `Session cannot run while a pending gate awaits approval: ${session.id}`
+      );
+    }
   }
 
   private setStatus(

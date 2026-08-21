@@ -18,13 +18,13 @@ const usage: ProviderResult["usage"] = {
   modelVersion: "mock",
 };
 
-function createTestSession(maxTurns = 40) {
+function createTestSession(maxTurns = 40, maxAgents = 8) {
   return createSession({
     title: "Launch",
     goal: "Plan the product launch",
     topic: "project",
     maxTurns,
-    maxAgents: 8,
+    maxAgents,
     agents: [
       {
         name: "Planner",
@@ -117,6 +117,8 @@ describe("OrchestratorEngine", () => {
 
     engine.startSession(session.id);
     await engine.tick(session.id);
+    expect(() => engine.startSession(session.id)).toThrow(/pending gate/i);
+    expect(() => engine.resume(session.id)).toThrow(/pending gate/i);
     await engine.tick(session.id);
 
     const stored = getSession(session.id);
@@ -126,6 +128,147 @@ describe("OrchestratorEngine", () => {
       summary: "Add a researcher",
     });
     expect(provider.complete).toHaveBeenCalledTimes(1);
+  });
+
+  it("auto-rejects a spawn gate when maxAgents is reached", async () => {
+    const { session } = createTestSession(40, 2);
+    const provider: LlmProvider = {
+      complete: vi.fn(async () => ({
+        text: JSON.stringify({
+          gate: "spawn_agent",
+          summary: "Add a researcher",
+          payload: {
+            name: "Researcher",
+            role: "Research",
+            focus: "Validate assumptions",
+          },
+        }),
+        usage,
+      })),
+    };
+    const engine = new OrchestratorEngine(provider);
+
+    engine.startSession(session.id);
+    await engine.tick(session.id);
+    const gateId = getSession(session.id)?.pendingGate?.id;
+
+    expect(() => engine.approveGate(session.id, gateId!)).not.toThrow();
+    expect(getSession(session.id)).toMatchObject({
+      status: "running",
+      pendingGate: null,
+    });
+    expect(listAgents(session.id)).toHaveLength(2);
+  });
+
+  it("approves continue_limits by extending the turn limit", async () => {
+    const { session } = createTestSession(1);
+    const provider: LlmProvider = {
+      complete: vi.fn(async () => ({ text: "First turn.", usage })),
+    };
+    const engine = new OrchestratorEngine(provider);
+
+    engine.startSession(session.id);
+    await engine.tick(session.id);
+    const gateId = getSession(session.id)?.pendingGate?.id;
+    engine.approveGate(session.id, gateId!);
+
+    expect(getSession(session.id)).toMatchObject({
+      status: "running",
+      maxTurns: 41,
+      pendingGate: null,
+    });
+  });
+
+  it("rejects a gate and resumes the session", async () => {
+    const { session } = createTestSession();
+    const provider: LlmProvider = {
+      complete: vi.fn(async () => ({
+        text: JSON.stringify({
+          gate: "finish",
+          summary: "Finish now",
+          payload: {},
+        }),
+        usage,
+      })),
+    };
+    const engine = new OrchestratorEngine(provider);
+
+    engine.startSession(session.id);
+    await engine.tick(session.id);
+    const gateId = getSession(session.id)?.pendingGate?.id;
+    engine.rejectGate(session.id, gateId!);
+
+    expect(getSession(session.id)).toMatchObject({
+      status: "running",
+      pendingGate: null,
+    });
+  });
+
+  it("approves focus_change with an agentId", async () => {
+    const { session, agents } = createTestSession();
+    const provider: LlmProvider = {
+      complete: vi.fn(async () => ({
+        text: JSON.stringify({
+          gate: "focus_change",
+          summary: "Sharpen the critic",
+          payload: {
+            agentId: agents[1].id,
+            focus: "Review launch dependencies",
+          },
+        }),
+        usage,
+      })),
+    };
+    const engine = new OrchestratorEngine(provider);
+
+    engine.startSession(session.id);
+    await engine.tick(session.id);
+    const gateId = getSession(session.id)?.pendingGate?.id;
+    engine.approveGate(session.id, gateId!);
+
+    expect(listAgents(session.id)[1].focus).toBe("Review launch dependencies");
+    expect(getSession(session.id)?.pendingGate).toBeNull();
+  });
+
+  it("stores invalid gate payloads as normal messages", async () => {
+    const { session } = createTestSession();
+    const text = JSON.stringify({
+      gate: "focus_change",
+      summary: "Missing agent",
+      payload: { focus: "New focus" },
+    });
+    const provider: LlmProvider = {
+      complete: vi.fn(async () => ({ text, usage })),
+    };
+    const engine = new OrchestratorEngine(provider);
+
+    engine.startSession(session.id);
+    await engine.tick(session.id);
+
+    expect(getSession(session.id)).toMatchObject({
+      status: "running",
+      pendingGate: null,
+    });
+    expect(listMessages(session.id)[0].body).toBe(text);
+  });
+
+  it("pauses the session and marks the agent errored on provider failure", async () => {
+    const { session, agents } = createTestSession();
+    const provider: LlmProvider = {
+      complete: vi.fn(async () => {
+        throw new Error("provider unavailable");
+      }),
+    };
+    const engine = new OrchestratorEngine(provider);
+
+    engine.startSession(session.id);
+    await expect(engine.tick(session.id)).rejects.toThrow("provider unavailable");
+
+    expect(getSession(session.id)?.status).toBe("paused");
+    expect(listAgents(session.id)[0]).toMatchObject({
+      id: agents[0].id,
+      status: "error",
+    });
   });
 
   it("approves a finish gate by marking the session done", async () => {
