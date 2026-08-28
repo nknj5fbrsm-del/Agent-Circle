@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { openDb } from "../db";
 import { createSession } from "../repos/sessions";
-import { loadDefaultPricing } from "./pricing";
+import { setupTestDb } from "../test/setup-db";
 import { recordCost, sumSessionCost } from "./ledger";
 
 const minimalSession = {
@@ -16,14 +15,13 @@ const minimalSession = {
 };
 
 describe("ledger", () => {
-  beforeEach(() => {
-    openDb(":memory:");
-    loadDefaultPricing();
+  beforeEach(async () => {
+    await setupTestDb();
   });
 
-  it("aggregates known costs", () => {
-    const { session } = createSession(minimalSession);
-    recordCost({
+  it("aggregates known costs", async () => {
+    const { session } = await createSession(minimalSession);
+    await recordCost({
       sessionId: session.id,
       turnIndex: 0,
       usage: {
@@ -34,7 +32,7 @@ describe("ledger", () => {
         modelVersion: "gemini-2.5-flash",
       },
     });
-    const sum = sumSessionCost(session.id);
+    const sum = await sumSessionCost(session.id);
     expect(sum.usd).toBeCloseTo(0.3, 5);
     expect(sum.unknown).toBe(false);
     expect(sum.tokens).toEqual({
@@ -45,9 +43,9 @@ describe("ledger", () => {
     });
   });
 
-  it("sets unknown when model not priced", () => {
-    const { session } = createSession(minimalSession);
-    recordCost({
+  it("sets unknown when model not priced", async () => {
+    const { session } = await createSession(minimalSession);
+    await recordCost({
       sessionId: session.id,
       turnIndex: 0,
       usage: {
@@ -58,13 +56,13 @@ describe("ledger", () => {
         modelVersion: "totally-unknown-model",
       },
     });
-    const sum = sumSessionCost(session.id);
+    const sum = await sumSessionCost(session.id);
     expect(sum.usd).toBe(0);
     expect(sum.unknown).toBe(true);
   });
 
-  it("aggregates multiple entries", () => {
-    const { session } = createSession(minimalSession);
+  it("aggregates multiple entries", async () => {
+    const { session } = await createSession(minimalSession);
     const usage = {
       inputTokens: 500_000,
       outputTokens: 0,
@@ -72,9 +70,9 @@ describe("ledger", () => {
       thinkingTokens: 0,
       modelVersion: "gemini-2.5-flash",
     };
-    recordCost({ sessionId: session.id, turnIndex: 0, usage });
-    recordCost({ sessionId: session.id, turnIndex: 1, usage });
-    const sum = sumSessionCost(session.id);
+    await recordCost({ sessionId: session.id, turnIndex: 0, usage });
+    await recordCost({ sessionId: session.id, turnIndex: 1, usage });
+    const sum = await sumSessionCost(session.id);
     expect(sum.usd).toBeCloseTo(0.3, 5);
     expect(sum.unknown).toBe(false);
   });

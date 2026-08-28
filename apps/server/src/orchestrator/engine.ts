@@ -1,12 +1,5 @@
 import { randomUUID } from "crypto";
-import { EventEmitter } from "events";
-import type {
-  Agent,
-  GateKind,
-  PendingGate,
-  Session,
-  SessionEvent,
-} from "@agent-circle/shared";
+import type { Agent, GateKind, PendingGate, Session } from "@agent-circle/shared";
 import type { LlmProvider } from "../providers/types";
 import { recordCost, sumSessionCost } from "../cost/ledger";
 import {
@@ -114,12 +107,6 @@ function isValidGateProposal(
   return true;
 }
 
-/**
- * Models may request approval with raw JSON or a JSON fence:
- * { "gate": "spawn_agent"|"focus_change"|"finish"|"continue_limits"|"ask_user",
- *   "summary": "…", "payload": { … } }
- * Optional living-document fields: "result" (full markdown) and "message" (timeline note).
- */
 export function parseGateProposal(text: string): GateProposal | null {
   const parsed = parseJsonObject(text);
   if (!parsed) return null;
@@ -176,40 +163,39 @@ function looksLikeJsonBlob(text: string): boolean {
 }
 
 export class OrchestratorEngine {
-  readonly events = new EventEmitter();
   private readonly flights = new Map<string, Promise<void>>();
 
   constructor(private readonly provider: LlmProvider) {}
 
-  startSession(sessionId: string): Session {
-    this.assertNoPendingGate(this.requireSession(sessionId));
+  async startSession(sessionId: string): Promise<Session> {
+    this.assertNoPendingGate(await this.requireSession(sessionId));
     return this.setStatus(sessionId, "running");
   }
 
-  pause(sessionId: string): Session {
-    const session = this.requireSession(sessionId);
+  async pause(sessionId: string): Promise<Session> {
+    const session = await this.requireSession(sessionId);
     if (session.pendingGate || session.status === "awaiting_approval") {
       return session;
     }
     return this.setStatus(sessionId, "paused");
   }
 
-  resume(sessionId: string): Session {
-    const session = this.requireSession(sessionId);
+  async resume(sessionId: string): Promise<Session> {
+    const session = await this.requireSession(sessionId);
     this.assertNoPendingGate(session);
     return this.setStatus(sessionId, "running");
   }
 
-  stop(sessionId: string): Session {
-    clearSessionRevision(sessionId);
+  async stop(sessionId: string): Promise<Session> {
+    await clearSessionRevision(sessionId);
     return this.setStatus(sessionId, "done");
   }
 
-  revise(
+  async revise(
     sessionId: string,
     input: { brief: string; extraTurns: number }
-  ): Session {
-    const session = this.requireSession(sessionId);
+  ): Promise<Session> {
+    const session = await this.requireSession(sessionId);
     const revisable =
       session.status === "done" ||
       session.status === "error" ||
@@ -220,7 +206,7 @@ export class OrchestratorEngine {
       );
     }
     if (session.pendingGate) {
-      clearPendingGate(sessionId);
+      await clearPendingGate(sessionId);
     }
 
     const brief = input.brief.trim();
@@ -232,23 +218,24 @@ export class OrchestratorEngine {
       throw new Error("extraTurns must be an integer between 5 and 50");
     }
 
-    startSessionRevision(sessionId, brief, session.turnCount);
-    increaseMaxTurns(sessionId, extraTurns);
-    const notice = insertMessage({
+    await startSessionRevision(sessionId, brief, session.turnCount);
+    await increaseMaxTurns(sessionId, extraTurns);
+    await insertMessage({
       sessionId,
       fromAgentId: null,
       toAgentId: null,
       type: "system",
       body: `Revision gestartet (+${extraTurns} Züge).\n\nÄnderungswünsche:\n${brief}`,
     });
-    this.emit({ type: "message_created", payload: notice });
 
     return this.setStatus(sessionId, "running");
   }
 
   async tick(sessionId: string): Promise<void> {
     const previous = this.flights.get(sessionId) ?? Promise.resolve();
-    const current = previous.catch(() => undefined).then(() => this.runTick(sessionId));
+    const current = previous
+      .catch(() => undefined)
+      .then(() => this.runTick(sessionId));
     this.flights.set(sessionId, current);
     try {
       await current;
@@ -259,20 +246,20 @@ export class OrchestratorEngine {
     }
   }
 
-  approveGate(
+  async approveGate(
     sessionId: string,
     gateId: string,
     options: { answer?: string } = {}
-  ): Session {
-    const session = this.requireSession(sessionId);
+  ): Promise<Session> {
+    const session = await this.requireSession(sessionId);
     const gate = session.pendingGate;
     if (!gate || gate.id !== gateId) {
       throw new Error(`Pending gate not found: ${gateId}`);
     }
 
     if (gate.kind === "finish") {
-      clearPendingGate(sessionId);
-      clearSessionRevision(sessionId);
+      await clearPendingGate(sessionId);
+      await clearSessionRevision(sessionId);
       return this.setStatus(sessionId, "done");
     }
     if (gate.kind === "ask_user") {
@@ -284,25 +271,24 @@ export class OrchestratorEngine {
         typeof gate.payload.fromAgentId === "string"
           ? gate.payload.fromAgentId
           : null;
-      const reply = insertMessage({
+      await insertMessage({
         sessionId,
         fromAgentId: null,
         toAgentId: fromAgentId,
         type: "user",
         body: answer,
       });
-      this.emit({ type: "message_created", payload: reply });
-      clearPendingGate(sessionId);
+      await clearPendingGate(sessionId);
       return this.setStatus(sessionId, "running");
     }
     if (gate.kind === "spawn_agent") {
-      const agents = listAgents(sessionId);
+      const agents = await listAgents(sessionId);
       if (agents.length >= session.maxAgents) {
-        clearPendingGate(sessionId);
+        await clearPendingGate(sessionId);
         return this.setStatus(sessionId, "running");
       }
       const name = this.requiredString(gate.payload, "name");
-      const agent = insertAgent(sessionId, {
+      await insertAgent(sessionId, {
         name,
         role: this.requiredString(gate.payload, "role"),
         focus: this.requiredString(gate.payload, "focus"),
@@ -311,35 +297,33 @@ export class OrchestratorEngine {
             ? gate.payload.avatarKey
             : name.slice(0, 1).toUpperCase(),
       });
-      this.emit({ type: "agent_updated", payload: agent });
     } else if (gate.kind === "focus_change") {
-      const agent = updateAgentFocus(
+      await updateAgentFocus(
         this.requiredString(gate.payload, "agentId"),
         this.requiredString(gate.payload, "focus")
       );
-      this.emit({ type: "agent_updated", payload: agent });
     } else if (gate.kind === "continue_limits") {
       const requested = gate.payload.additionalTurns;
       const additionalTurns =
         typeof requested === "number" && Number.isInteger(requested) && requested > 0
           ? requested
           : DEFAULT_MAX_TURNS;
-      increaseMaxTurns(sessionId, additionalTurns);
-    } else {
+      await increaseMaxTurns(sessionId, additionalTurns);
+    } else if (gate.kind === "continue_cost") {
       const requested = gate.payload.additionalCostUsd;
       const additionalCostUsd =
         typeof requested === "number" && Number.isFinite(requested) && requested > 0
           ? requested
           : 5;
-      increaseHardCostLimit(sessionId, additionalCostUsd);
+      await increaseHardCostLimit(sessionId, additionalCostUsd);
     }
 
-    clearPendingGate(sessionId);
+    await clearPendingGate(sessionId);
     return this.setStatus(sessionId, "running");
   }
 
-  rejectGate(sessionId: string, gateId: string): Session {
-    const session = this.requireSession(sessionId);
+  async rejectGate(sessionId: string, gateId: string): Promise<Session> {
+    const session = await this.requireSession(sessionId);
     if (!session.pendingGate || session.pendingGate.id !== gateId) {
       throw new Error(`Pending gate not found: ${gateId}`);
     }
@@ -350,21 +334,20 @@ export class OrchestratorEngine {
         typeof gate.payload.fromAgentName === "string"
           ? gate.payload.fromAgentName
           : "Agent";
-      const notice = insertMessage({
+      await insertMessage({
         sessionId,
         fromAgentId: null,
         toAgentId: null,
         type: "system",
         body: `${fromAgentName}: Nutzer hat die Frage vorerst übersprungen — weiter ohne diese Klärung.`,
       });
-      this.emit({ type: "message_created", payload: notice });
     }
-    clearPendingGate(sessionId);
+    await clearPendingGate(sessionId);
     return this.setStatus(sessionId, wasCostGate ? "paused" : "running");
   }
 
   private async runTick(sessionId: string): Promise<void> {
-    let session = this.requireSession(sessionId);
+    let session = await this.requireSession(sessionId);
     if (session.pendingGate || session.status === "awaiting_approval") {
       return;
     }
@@ -372,33 +355,32 @@ export class OrchestratorEngine {
       return;
     }
     if (session.turnCount >= session.maxTurns) {
-      this.reachTurnLimit(session);
+      await this.reachTurnLimit(session);
       return;
     }
-    if (sumSessionCost(sessionId).usd >= session.hardCostUsd) {
-      this.reachCostLimit(session, sumSessionCost(sessionId).usd);
+    const costSummary = await sumSessionCost(sessionId);
+    if (costSummary.usd >= session.hardCostUsd) {
+      await this.reachCostLimit(session, costSummary.usd);
       return;
     }
 
-    const agents = listAgents(sessionId);
+    const agents = await listAgents(sessionId);
     if (agents.length === 0) {
       throw new Error(`Session has no agents: ${sessionId}`);
     }
     const agent = agents[session.turnCount % agents.length];
-    updateAgentStatus(agent.id, "speaking");
-    this.emit({ type: "agent_updated", payload: { ...agent, status: "speaking" } });
+    await updateAgentStatus(agent.id, "speaking");
 
     try {
       const result = await this.provider.complete(
-        buildContext(session, agent, agents, listMessages(sessionId))
+        buildContext(session, agent, agents, await listMessages(sessionId))
       );
-      const costEntry = recordCost({
+      await recordCost({
         sessionId,
         turnIndex: session.turnCount,
         agentId: agent.id,
         usage: result.usage,
       });
-      this.emit({ type: "cost_updated", payload: costEntry });
 
       const output = parseAgentOutput(result.text);
       let discussionMessage = output.message;
@@ -431,7 +413,7 @@ export class OrchestratorEngine {
               revisionAnchor
             ));
         if (mayWriteResult) {
-          session = updateSessionResult(sessionId, output.result);
+          session = await updateSessionResult(sessionId, output.result);
           resultApplied = true;
         }
       }
@@ -500,8 +482,7 @@ export class OrchestratorEngine {
           payload,
           createdAt: Date.now(),
         };
-        session = setPendingGate(sessionId, gate);
-        this.emit({ type: "gate_pending", payload: gate });
+        session = await setPendingGate(sessionId, gate);
       }
 
       const timelineBody = finishBlockDetail
@@ -521,7 +502,7 @@ export class OrchestratorEngine {
                 "Beitrag (JSON) — siehe Ergebnis-Dokument oder Freigabe."
               : result.text,
           });
-      const timelineMessage = insertMessage({
+      await insertMessage({
         sessionId,
         fromAgentId: agent.id,
         toAgentId: null,
@@ -531,36 +512,31 @@ export class OrchestratorEngine {
         ),
         body: timelineBody,
       });
-      this.emit({ type: "message_created", payload: timelineMessage });
 
-      session = incrementTurn(sessionId);
-      const totalCost = sumSessionCost(sessionId).usd;
+      session = await incrementTurn(sessionId);
+      const totalCost = (await sumSessionCost(sessionId)).usd;
       if (totalCost >= session.hardCostUsd) {
-        session = this.reachCostLimit(session, totalCost);
-      } else if (session.status === "running" && session.turnCount >= session.maxTurns) {
-        session = this.reachTurnLimit(session);
+        session = await this.reachCostLimit(session, totalCost);
+      } else if (
+        session.status === "running" &&
+        session.turnCount >= session.maxTurns
+      ) {
+        session = await this.reachTurnLimit(session);
       }
-      this.emit({ type: "session_updated", payload: session });
     } catch (error) {
-      const failedAgent = updateAgentStatus(agent.id, "error");
-      const failedSession = updateSessionStatus(sessionId, "paused");
-      this.emit({ type: "agent_updated", payload: failedAgent });
-      this.emit({
-        type: "error",
-        payload: error instanceof Error ? error.message : String(error),
-      });
-      this.emit({ type: "session_updated", payload: failedSession });
+      await updateAgentStatus(agent.id, "error");
+      await updateSessionStatus(sessionId, "paused");
       throw error;
     } finally {
-      const currentAgent = listAgents(sessionId).find((item) => item.id === agent.id);
+      const currentAgents = await listAgents(sessionId);
+      const currentAgent = currentAgents.find((item) => item.id === agent.id);
       if (currentAgent?.status === "speaking") {
-        const waitingAgent = updateAgentStatus(agent.id, "waiting");
-        this.emit({ type: "agent_updated", payload: waitingAgent });
+        await updateAgentStatus(agent.id, "waiting");
       }
     }
   }
 
-  private reachTurnLimit(session: Session): Session {
+  private async reachTurnLimit(session: Session): Promise<Session> {
     if (!session.pendingGate) {
       const gate: PendingGate = {
         id: randomUUID(),
@@ -569,13 +545,15 @@ export class OrchestratorEngine {
         payload: { additionalTurns: DEFAULT_MAX_TURNS },
         createdAt: Date.now(),
       };
-      setPendingGate(session.id, gate);
-      this.emit({ type: "gate_pending", payload: gate });
+      await setPendingGate(session.id, gate);
     }
     return this.setStatus(session.id, "limit_reached");
   }
 
-  private reachCostLimit(session: Session, totalCostUsd: number): Session {
+  private async reachCostLimit(
+    session: Session,
+    totalCostUsd: number
+  ): Promise<Session> {
     const gate: PendingGate = {
       id: randomUUID(),
       kind: "continue_cost",
@@ -583,13 +561,12 @@ export class OrchestratorEngine {
       payload: { additionalCostUsd: 5 },
       createdAt: Date.now(),
     };
-    setPendingGate(session.id, gate);
-    this.emit({ type: "gate_pending", payload: gate });
+    await setPendingGate(session.id, gate);
     return this.setStatus(session.id, "limit_reached");
   }
 
-  private requireSession(sessionId: string): Session {
-    const session = getSession(sessionId);
+  private async requireSession(sessionId: string): Promise<Session> {
+    const session = await getSession(sessionId);
     if (!session) {
       throw new Error(`Session not found: ${sessionId}`);
     }
@@ -604,13 +581,11 @@ export class OrchestratorEngine {
     }
   }
 
-  private setStatus(
+  private async setStatus(
     sessionId: string,
     status: Session["status"]
-  ): Session {
-    const session = updateSessionStatus(sessionId, status);
-    this.emit({ type: "session_updated", payload: session });
-    return session;
+  ): Promise<Session> {
+    return updateSessionStatus(sessionId, status);
   }
 
   private requiredString(
@@ -622,9 +597,5 @@ export class OrchestratorEngine {
       throw new Error(`Gate payload requires ${key}`);
     }
     return value;
-  }
-
-  private emit(event: SessionEvent): void {
-    this.events.emit("event", event);
   }
 }

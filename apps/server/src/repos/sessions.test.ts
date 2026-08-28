@@ -1,14 +1,14 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { openDb } from "../db";
 import { createSession, getSession, listAgents } from "./sessions";
+import { setupTestDb } from "../test/setup-db";
 
 describe("sessions repo", () => {
-  beforeEach(() => {
-    openDb(":memory:");
+  beforeEach(async () => {
+    await setupTestDb();
   });
 
-  it("creates session with agents and reloads", () => {
-    const { session } = createSession({
+  it("creates session with agents and reloads", async () => {
+    const { session } = await createSession({
       title: "Kampagne",
       goal: "Brainstorm Q3",
       topic: "brainstorm",
@@ -19,13 +19,13 @@ describe("sessions repo", () => {
         { name: "Ideengeber", role: "Ideengeber", focus: "ideen", avatarKey: "I" },
       ],
     });
-    const loaded = getSession(session.id);
+    const loaded = await getSession(session.id);
     expect(loaded?.goal).toBe("Brainstorm Q3");
-    expect(listAgents(session.id)).toHaveLength(2);
+    expect(await listAgents(session.id)).toHaveLength(2);
   });
 
-  it("seeds suno result template for songwriting teams", () => {
-    const { session } = createSession({
+  it("seeds suno result template for songwriting teams", async () => {
+    const { session } = await createSession({
       title: "Neuer Song",
       goal: "Dark pop für Suno",
       topic: "brainstorm",
@@ -36,12 +36,12 @@ describe("sessions repo", () => {
         { name: "Suno Prompt", role: "Suno", focus: "Style", avatarKey: "S" },
       ],
     });
-    expect(getSession(session.id)?.resultMarkdown).toContain("## Style Prompt");
-    expect(getSession(session.id)?.resultMarkdown).toContain("## Lyrics");
+    expect((await getSession(session.id))?.resultMarkdown).toContain("## Style Prompt");
+    expect((await getSession(session.id))?.resultMarkdown).toContain("## Lyrics");
   });
 
-  it("seeds app result template for software teams", () => {
-    const { session } = createSession({
+  it("seeds app result template for software teams", async () => {
+    const { session } = await createSession({
       title: "Pendler App",
       goal: "Live-Abfahrten",
       topic: "project",
@@ -52,7 +52,7 @@ describe("sessions repo", () => {
         { name: "Spec-Monteur", role: "Spec", focus: "Paket", avatarKey: "S" },
       ],
     });
-    expect(getSession(session.id)?.resultMarkdown).toContain("## User Journey");
-    expect(getSession(session.id)?.resultMarkdown).toContain("## UX / Screens");
+    expect((await getSession(session.id))?.resultMarkdown).toContain("## User Journey");
+    expect((await getSession(session.id))?.resultMarkdown).toContain("## UX / Screens");
   });
 });

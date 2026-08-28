@@ -1,9 +1,7 @@
 import type {
   Agent,
   Message,
-  PendingGate,
   Session,
-  SessionEvent,
   SessionStatus,
 } from "@agent-circle/shared";
 import { useCallback, useEffect, useState } from "react";
@@ -25,7 +23,7 @@ import { ResultView } from "./components/views/ResultView";
 import { DetailView } from "./components/views/DetailView";
 import { GraphView } from "./components/views/GraphView";
 import { TimelineView } from "./components/views/TimelineView";
-import { useSessionEvents } from "./hooks/useSessionEvents";
+import { useSessionPoll, type SessionPollPayload } from "./hooks/useSessionPoll";
 
 const sessionStatusLabels: Record<SessionStatus, string> = {
   running: "Läuft",
@@ -119,34 +117,25 @@ export default function App() {
     }
   }, [session?.id]);
 
-  const handleEvent = useCallback((event: SessionEvent) => {
-    if (event.type === "session_updated") {
-      setSession(event.payload as Session);
-    } else if (event.type === "agent_updated") {
-      const updated = event.payload as Agent;
-      setAgents((current) =>
-        current.map((agent) => (agent.id === updated.id ? updated : agent))
-      );
-    } else if (event.type === "gate_pending") {
-      const gate = event.payload as PendingGate;
-      setSession((current) =>
-        current ? { ...current, status: "awaiting_approval", pendingGate: gate } : current
-      );
-    } else if (event.type === "cost_updated") {
-      const entry = event.payload as { sessionId: string };
-      api.sessionCost(entry.sessionId).then(setCost).catch(() => undefined);
-    } else if (event.type === "message_created") {
-      const message = event.payload as Message;
-      setMessages((current) =>
-        current.some((item) => item.id === message.id) ? current : [...current, message]
-      );
-    } else if (event.type === "error") {
-      const payload = event.payload as { message?: string } | string;
-      setError(typeof payload === "string" ? payload : payload.message ?? "Sessionfehler");
+  const handlePoll = useCallback((payload: SessionPollPayload) => {
+    setSession(payload.session);
+    setAgents(payload.agents);
+    setCost(payload.cost);
+    if (payload.messages.length > 0) {
+      setMessages((current) => {
+        const known = new Set(current.map((item) => item.id));
+        const merged = [...current];
+        for (const message of payload.messages) {
+          if (!known.has(message.id)) {
+            merged.push(message);
+          }
+        }
+        return merged.sort((a, b) => a.createdAt - b.createdAt);
+      });
     }
   }, []);
 
-  useSessionEvents(session?.id ?? null, handleEvent);
+  useSessionPoll(session?.id ?? null, handlePoll);
 
   useEffect(() => {
     if (!session?.id) return;

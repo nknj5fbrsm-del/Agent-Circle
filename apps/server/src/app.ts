@@ -22,7 +22,7 @@ function resolveWebDist(): string | null {
   return null;
 }
 
-export function createServerApp(options?: Parameters<typeof createSessionApp>[0]): Hono {
+export function createApiApp(options?: Parameters<typeof createSessionApp>[0]): Hono {
   const app = new Hono();
 
   app.get("/api/health", (c) =>
@@ -40,6 +40,12 @@ export function createServerApp(options?: Parameters<typeof createSessionApp>[0]
     return accessAuth(c, next);
   });
   app.route("/", createSessionApp(options));
+
+  return app;
+}
+
+export function createServerApp(options?: Parameters<typeof createSessionApp>[0]): Hono {
+  const app = createApiApp(options);
 
   const webDist = resolveWebDist();
   if (webDist) {

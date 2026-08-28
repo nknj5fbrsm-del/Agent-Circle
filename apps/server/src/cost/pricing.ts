@@ -79,31 +79,33 @@ function upsertPricingTable(models: Record<string, ModelPricing>): void {
   try {
     const db = getDb();
     const now = Date.now();
-    const stmt = db.prepare(`
-      INSERT INTO pricing_meta (
-        model_version, input_per_million, output_per_million,
-        cached_per_million, thinking_per_million, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT(model_version) DO UPDATE SET
-        input_per_million = excluded.input_per_million,
-        output_per_million = excluded.output_per_million,
-        cached_per_million = excluded.cached_per_million,
-        thinking_per_million = excluded.thinking_per_million,
-        updated_at = excluded.updated_at
-    `);
-    const tx = db.transaction(() => {
-      for (const [modelVersion, rates] of Object.entries(models)) {
-        stmt.run(
+    void db
+      .batch(
+      Object.entries(models).map(([modelVersion, rates]) => ({
+        sql: `
+          INSERT INTO pricing_meta (
+            model_version, input_per_million, output_per_million,
+            cached_per_million, thinking_per_million, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?)
+          ON CONFLICT(model_version) DO UPDATE SET
+            input_per_million = excluded.input_per_million,
+            output_per_million = excluded.output_per_million,
+            cached_per_million = excluded.cached_per_million,
+            thinking_per_million = excluded.thinking_per_million,
+            updated_at = excluded.updated_at
+        `,
+        args: [
           modelVersion,
           rates.inputPerMillion,
           rates.outputPerMillion,
           rates.cachedPerMillion,
           rates.thinkingPerMillion,
-          now
-        );
-      }
-    });
-    tx();
+          now,
+        ],
+      })),
+      "write"
+    )
+      .catch(() => undefined);
   } catch {
     // DB may not be open (pricing-only unit tests)
   }

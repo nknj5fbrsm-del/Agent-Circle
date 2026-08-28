@@ -35,11 +35,14 @@ Kopiere `.env.example` nach `.env` im Repo-Root (wird vom Server via `dotenv` ge
 | `PORT` | API-Port (Standard: `8787`) |
 | `HOST` | Bind-Adresse (`127.0.0.1` lokal, `0.0.0.0` online) |
 | `ACCESS_TOKEN` | Optional — Zugangscode für API/UI (online empfohlen) |
-| `DB_PATH` | SQLite-Pfad (online: `/data/agent-circle.db` auf Volume) |
+| `DB_PATH` | Lokale libSQL-Datei (Standard: `agent-circle.db`) |
+| `TURSO_DATABASE_URL` | Turso/libSQL-URL für Vercel/Production |
+| `TURSO_AUTH_TOKEN` | Turso-Auth-Token |
 
 ### Online (Smartphone, privat)
 
-Anleitung: [docs/deploy-online.md](docs/deploy-online.md) — Docker + Railway, ein Container.
+- **Vercel (empfohlen):** [docs/deploy-vercel.md](docs/deploy-vercel.md) — UI + API auf Vercel, Turso-DB
+- **Docker/Railway (Alternative):** [docs/deploy-online.md](docs/deploy-online.md)
 
 ### Mock-Mode
 

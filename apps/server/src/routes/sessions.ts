@@ -1,7 +1,7 @@
-import type { Agent, Session, SessionEvent, Topic } from "@agent-circle/shared";
+import type { Agent, Session, Topic } from "@agent-circle/shared";
 import { Hono } from "hono";
-import { streamSSE } from "hono/streaming";
 import { OrchestratorEngine, DEFAULT_MAX_AGENTS, DEFAULT_MAX_TURNS } from "../orchestrator/engine";
+import { scheduleSessionRun } from "../orchestrator/session-runner";
 import { getTemplate, listTemplates, suggestTeam } from "../orchestrator/templates";
 import { suggestTeamWithLlm } from "../orchestrator/suggest-team";
 import { createGeminiProvider, createGeminiTextClient } from "../providers/gemini";
@@ -168,8 +168,10 @@ function parseCreateBody(body: CreateSessionBody) {
   };
 }
 
-function sessionPayload(session: Session): { session: Session; agents: Agent[] } {
-  return { session, agents: listAgents(session.id) };
+async function sessionPayload(
+  session: Session
+): Promise<{ session: Session; agents: Agent[] }> {
+  return { session, agents: await listAgents(session.id) };
 }
 
 function teamSuggestClientFromEnv(): TeamSuggestTextClient | null {
@@ -189,51 +191,20 @@ export function createSessionApp(options?: {
   teamSuggestClient?: TeamSuggestTextClient | null;
 }): Hono {
   const app = new Hono();
-  const engines = new Map<string, OrchestratorEngine>();
-  const loops = new Map<string, Promise<void>>();
   const createProvider = options?.providerFactory ?? providerFromEnv;
   const teamSuggestClient =
     options?.teamSuggestClient === undefined
       ? teamSuggestClientFromEnv()
       : options.teamSuggestClient;
 
-  const requireSession = (id: string): Session => {
-    const session = getSession(id);
+  const createEngine = () => new OrchestratorEngine(createProvider());
+
+  const requireSession = async (id: string): Promise<Session> => {
+    const session = await getSession(id);
     if (!session) {
       throw new ApiError(404, `Session not found: ${id}`);
     }
     return session;
-  };
-
-  const engineFor = (id: string): OrchestratorEngine => {
-    requireSession(id);
-    let engine = engines.get(id);
-    if (!engine) {
-      engine = new OrchestratorEngine(createProvider());
-      engines.set(id, engine);
-    }
-    return engine;
-  };
-
-  const runLoop = (id: string): void => {
-    if (loops.has(id)) {
-      return;
-    }
-    const loop = new Promise<void>((resolve) => {
-      setTimeout(resolve, 0);
-    })
-      .then(async () => {
-        const engine = engineFor(id);
-        while (getSession(id)?.status === "running") {
-          await engine.tick(id);
-          await new Promise<void>((resolve) => setImmediate(resolve));
-        }
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        loops.delete(id);
-      });
-    loops.set(id, loop);
   };
 
   app.onError((error, c) => {
@@ -257,43 +228,75 @@ export function createSessionApp(options?: {
     return c.json(template);
   });
 
-  app.get("/api/sessions", (c) => c.json(listSessions()));
+  app.get("/api/sessions", async (c) => c.json(await listSessions()));
 
   app.post("/api/sessions", async (c) => {
     const input = parseCreateBody(await c.req.json<CreateSessionBody>());
-    const created = createSession(input);
-    engines.set(created.session.id, new OrchestratorEngine(createProvider()));
+    const created = await createSession(input);
     return c.json(created, 201);
   });
 
-  app.delete("/api/sessions/:id", (c) => {
+  app.delete("/api/sessions/:id", async (c) => {
     const id = c.req.param("id");
-    requireSession(id);
-    deleteSession(id);
-    engines.delete(id);
-    loops.delete(id);
+    await requireSession(id);
+    await deleteSession(id);
     return c.body(null, 204);
   });
 
-  app.get("/api/sessions/:id", (c) => {
-    return c.json(sessionPayload(requireSession(c.req.param("id"))));
+  app.get("/api/sessions/:id", async (c) => {
+    const session = await requireSession(c.req.param("id"));
+    return c.json(await sessionPayload(session));
   });
 
-  app.get("/api/sessions/:id/cost", (c) => {
+  app.get("/api/sessions/:id/cost", async (c) => {
     const id = c.req.param("id");
-    requireSession(id);
-    return c.json(sumSessionCost(id));
+    await requireSession(id);
+    return c.json(await sumSessionCost(id));
   });
 
-  app.get("/api/sessions/:id/messages", (c) => {
+  app.get("/api/sessions/:id/messages", async (c) => {
     const id = c.req.param("id");
-    requireSession(id);
-    return c.json(listMessages(id));
+    await requireSession(id);
+    return c.json(await listMessages(id));
+  });
+
+  app.get("/api/sessions/:id/poll", async (c) => {
+    const id = c.req.param("id");
+    const session = await requireSession(id);
+    const messageAfter = Number(c.req.query("messageAfter") ?? 0);
+    const agents = await listAgents(id);
+    const messages = await listMessages(id);
+    const newMessages =
+      messageAfter > 0
+        ? messages.filter((message) => message.createdAt > messageAfter)
+        : messages;
+    const cost = await sumSessionCost(id);
+    return c.json({
+      session,
+      agents,
+      messages: newMessages,
+      cost,
+    });
+  });
+
+  app.post("/api/sessions/:id/tick", async (c) => {
+    const id = c.req.param("id");
+    const session = await requireSession(id);
+    if (session.status !== "running" || session.pendingGate) {
+      return c.json(session);
+    }
+    const engine = createEngine();
+    await engine.tick(id);
+    const updated = await getSession(id);
+    if (updated?.status === "running" && !updated.pendingGate) {
+      scheduleSessionRun(id, createEngine);
+    }
+    return c.json(updated ?? session);
   });
 
   app.post("/api/sessions/:id/revise", async (c) => {
     const id = c.req.param("id");
-    requireSession(id);
+    await requireSession(id);
     const body = await c.req.json<{ brief?: unknown; extraTurns?: unknown }>();
     const brief = requiredText(body.brief, "brief");
     const extraTurns = positiveInteger(body.extraTurns, "extraTurns", 15);
@@ -301,8 +304,9 @@ export function createSessionApp(options?: {
       throw new ApiError(400, "extraTurns must be between 5 and 50");
     }
     try {
-      const session = engineFor(id).revise(id, { brief, extraTurns });
-      runLoop(id);
+      const engine = createEngine();
+      const session = await engine.revise(id, { brief, extraTurns });
+      scheduleSessionRun(id, createEngine);
       return c.json(session);
     } catch (reason) {
       const message =
@@ -311,21 +315,21 @@ export function createSessionApp(options?: {
     }
   });
 
-  app.post("/api/sessions/:id/:action", (c) => {
+  app.post("/api/sessions/:id/:action", async (c) => {
     const id = c.req.param("id");
-    const engine = engineFor(id);
+    const engine = createEngine();
     const action = c.req.param("action");
     let session: Session;
     if (action === "start") {
-      session = engine.startSession(id);
-      runLoop(id);
+      session = await engine.startSession(id);
+      scheduleSessionRun(id, createEngine);
     } else if (action === "pause") {
-      session = engine.pause(id);
+      session = await engine.pause(id);
     } else if (action === "resume") {
-      session = engine.resume(id);
-      runLoop(id);
+      session = await engine.resume(id);
+      scheduleSessionRun(id, createEngine);
     } else if (action === "stop") {
-      session = engine.stop(id);
+      session = await engine.stop(id);
     } else {
       throw new ApiError(404, `Unknown session action: ${action}`);
     }
@@ -334,7 +338,7 @@ export function createSessionApp(options?: {
 
   app.post("/api/sessions/:id/gates/:gateId/:decision", async (c) => {
     const id = c.req.param("id");
-    const engine = engineFor(id);
+    const engine = createEngine();
     const decision = c.req.param("decision");
     const gateId = c.req.param("gateId");
     let answer: string | undefined;
@@ -349,9 +353,9 @@ export function createSessionApp(options?: {
     let session: Session;
     try {
       if (decision === "approve") {
-        session = engine.approveGate(id, gateId, { answer });
+        session = await engine.approveGate(id, gateId, { answer });
       } else if (decision === "reject") {
-        session = engine.rejectGate(id, gateId);
+        session = await engine.rejectGate(id, gateId);
       } else {
         throw new ApiError(404, `Unknown gate decision: ${decision}`);
       }
@@ -361,31 +365,9 @@ export function createSessionApp(options?: {
       throw new ApiError(409, message);
     }
     if (session.status === "running") {
-      runLoop(id);
+      scheduleSessionRun(id, createEngine);
     }
     return c.json(session);
-  });
-
-  app.get("/api/sessions/:id/events", (c) => {
-    const id = c.req.param("id");
-    const engine = engineFor(id);
-    return streamSSE(c, async (stream) => {
-      const send = (event: SessionEvent) => {
-        void stream.writeSSE({
-          event: event.type,
-          data: JSON.stringify(event),
-        });
-      };
-      engine.events.on("event", send);
-      const heartbeat = setInterval(() => {
-        void stream.write(": heartbeat\n\n");
-      }, 15_000);
-      stream.onAbort(() => {
-        clearInterval(heartbeat);
-        engine.events.off("event", send);
-      });
-      await new Promise<void>((resolve) => stream.onAbort(resolve));
-    });
   });
 
   return app;

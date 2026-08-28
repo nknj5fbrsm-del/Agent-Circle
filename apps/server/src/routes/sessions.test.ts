@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { openDb } from "../db";
+import { setupTestDb } from "../test/setup-db";
 import { getSession } from "../repos/sessions";
 import { createSessionApp } from "./sessions";
 
@@ -13,8 +13,8 @@ const input = {
 };
 
 describe("session HTTP API", () => {
-  beforeEach(() => {
-    openDb(":memory:");
+  beforeEach(async () => {
+    await setupTestDb();
   });
 
   it("lists sessions newest first and deletes a session", async () => {
@@ -184,20 +184,20 @@ describe("session HTTP API", () => {
     const id = created.session.id as string;
 
     await app.request(`/api/sessions/${id}/start`, { method: "POST" });
-    await vi.waitFor(() => {
-      expect(getSession(id)?.status).toBe("awaiting_approval");
+    await vi.waitFor(async () => {
+      expect((await getSession(id))?.status).toBe("awaiting_approval");
     });
     const rejected = await app.request(
-      `/api/sessions/${id}/gates/${getSession(id)?.pendingGate?.id}/reject`,
+      `/api/sessions/${id}/gates/${(await getSession(id))?.pendingGate?.id}/reject`,
       { method: "POST" }
     );
     expect(rejected.status).toBe(200);
 
-    await vi.waitFor(() => {
-      expect(getSession(id)?.status).toBe("awaiting_approval");
+    await vi.waitFor(async () => {
+      expect((await getSession(id))?.status).toBe("awaiting_approval");
     });
     const approved = await app.request(
-      `/api/sessions/${id}/gates/${getSession(id)?.pendingGate?.id}/approve`,
+      `/api/sessions/${id}/gates/${(await getSession(id))?.pendingGate?.id}/approve`,
       { method: "POST" }
     );
     expect(approved.status).toBe(200);
@@ -219,7 +219,7 @@ describe("session HTTP API", () => {
     expect(await response.json()).toEqual([]);
   });
 
-  it("streams engine events as SSE", async () => {
+  it("returns session poll payload", async () => {
     const app = createSessionApp();
     const createdResponse = await app.request("/api/sessions", {
       method: "POST",
@@ -229,18 +229,11 @@ describe("session HTTP API", () => {
     const created = await createdResponse.json();
     const id = created.session.id as string;
 
-    const eventsResponse = await app.request(`/api/sessions/${id}/events`);
-    expect(eventsResponse.status).toBe(200);
-    expect(eventsResponse.headers.get("content-type")).toContain(
-      "text/event-stream"
-    );
-
-    await app.request(`/api/sessions/${id}/start`, { method: "POST" });
-    const reader = eventsResponse.body!.getReader();
-    const first = await reader.read();
-    const chunk = new TextDecoder().decode(first.value);
-    expect(chunk).toContain("event: session_updated");
-    expect(chunk).toContain('"status":"running"');
-    await reader.cancel();
+    const pollResponse = await app.request(`/api/sessions/${id}/poll`);
+    expect(pollResponse.status).toBe(200);
+    const payload = await pollResponse.json();
+    expect(payload.session.id).toBe(id);
+    expect(payload.agents.length).toBeGreaterThan(0);
+    expect(payload.messages).toEqual([]);
   });
 });

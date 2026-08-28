@@ -32,25 +32,27 @@ function rowToCostEntry(row: CostRow): CostEntry {
   };
 }
 
-export function recordCost(input: RecordCostInput): CostEntry {
-  const db = getDb();
+export async function recordCost(input: RecordCostInput): Promise<CostEntry> {
   const id = randomUUID();
   const createdAt = Date.now();
   const costUsd = estimateCostUsd(input.usage);
 
-  db.prepare(`
-    INSERT INTO cost_entries (
-      id, session_id, turn_index, agent_id, usage_json, cost_usd, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    id,
-    input.sessionId,
-    input.turnIndex,
-    input.agentId ?? null,
-    JSON.stringify(input.usage),
-    costUsd,
-    createdAt
-  );
+  await getDb().execute({
+    sql: `
+      INSERT INTO cost_entries (
+        id, session_id, turn_index, agent_id, usage_json, cost_usd, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?)
+    `,
+    args: [
+      id,
+      input.sessionId,
+      input.turnIndex,
+      input.agentId ?? null,
+      JSON.stringify(input.usage),
+      costUsd,
+      createdAt,
+    ],
+  });
 
   return {
     id,
@@ -63,7 +65,7 @@ export function recordCost(input: RecordCostInput): CostEntry {
   };
 }
 
-export function sumSessionCost(sessionId: string): {
+export async function sumSessionCost(sessionId: string): Promise<{
   usd: number;
   unknown: boolean;
   tokens: {
@@ -72,17 +74,19 @@ export function sumSessionCost(sessionId: string): {
     cached: number;
     thinking: number;
   };
-} {
-  const rows = getDb()
-    .prepare(
-      "SELECT cost_usd, usage_json FROM cost_entries WHERE session_id = ? ORDER BY turn_index ASC"
-    )
-    .all(sessionId) as Array<{ cost_usd: number | null; usage_json: string }>;
+}> {
+  const result = await getDb().execute({
+    sql: "SELECT cost_usd, usage_json FROM cost_entries WHERE session_id = ? ORDER BY turn_index ASC",
+    args: [sessionId],
+  });
 
   let usd = 0;
   let unknown = false;
   const tokens = { input: 0, output: 0, cached: 0, thinking: 0 };
-  for (const row of rows) {
+  for (const row of result.rows as Array<{
+    cost_usd: number | null;
+    usage_json: string;
+  }>) {
     const usage = JSON.parse(row.usage_json) as UsageBreakdown;
     tokens.input += usage.inputTokens;
     tokens.output += usage.outputTokens;
@@ -97,11 +101,10 @@ export function sumSessionCost(sessionId: string): {
   return { usd, unknown, tokens };
 }
 
-export function listCostEntries(sessionId: string): CostEntry[] {
-  const rows = getDb()
-    .prepare(
-      "SELECT * FROM cost_entries WHERE session_id = ? ORDER BY turn_index ASC"
-    )
-    .all(sessionId) as CostRow[];
-  return rows.map(rowToCostEntry);
+export async function listCostEntries(sessionId: string): Promise<CostEntry[]> {
+  const result = await getDb().execute({
+    sql: "SELECT * FROM cost_entries WHERE session_id = ? ORDER BY turn_index ASC",
+    args: [sessionId],
+  });
+  return (result.rows as unknown as CostRow[]).map(rowToCostEntry);
 }
