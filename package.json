@@ -8,6 +8,8 @@
   "scripts": {
     "dev": "concurrently -k -n server,web -c blue,green \"npm run dev -w @agent-circle/server\" \"npm run dev -w @agent-circle/web\"",
     "dev:open": "concurrently -k -n server,web -c blue,green \"npm run dev -w @agent-circle/server\" \"npm run dev -w @agent-circle/web -- --open\"",
+    "build": "npm run build -w @agent-circle/web",
+    "start:prod": "npm run start -w @agent-circle/server",
     "test": "vitest run",
     "typecheck": "npm run typecheck --workspaces --if-present"
   },

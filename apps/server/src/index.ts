@@ -4,7 +4,7 @@ import { fileURLToPath } from "url";
 import { serve } from "@hono/node-server";
 import { openDb } from "./db";
 import { loadDefaultPricing, refreshPricingIfDue } from "./cost/pricing";
-import { createSessionApp } from "./routes/sessions";
+import { createServerApp } from "./app";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rootEnv = loadEnv({ path: resolve(here, "../../../.env") });
@@ -22,7 +22,7 @@ export function createApp(options?: { dbPath?: string }) {
       error instanceof Error ? error.message : String(error)
     );
   });
-  return createSessionApp();
+  return createServerApp();
 }
 
 const isMain = process.argv[1] === fileURLToPath(import.meta.url);
@@ -36,9 +36,13 @@ if (isMain) {
   if (provider === "gemini" && !process.env.GEMINI_API_KEY) {
     throw new Error("LLM_PROVIDER=gemini requires GEMINI_API_KEY in .env");
   }
+  const hostname = process.env.HOST ?? "127.0.0.1";
   const app = createApp();
-  serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, () => {
-    console.log(`Agent Circle server listening on http://127.0.0.1:${port}`);
+  serve({ fetch: app.fetch, port, hostname }, () => {
+    console.log(`Agent Circle server listening on http://${hostname}:${port}`);
     console.log(`LLM_PROVIDER=${provider}`);
+    if (process.env.ACCESS_TOKEN?.trim()) {
+      console.log("ACCESS_TOKEN=set (API geschützt)");
+    }
   });
 }

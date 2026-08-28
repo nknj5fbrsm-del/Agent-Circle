@@ -33,6 +33,13 @@ Kopiere `.env.example` nach `.env` im Repo-Root (wird vom Server via `dotenv` ge
 | `GEMINI_API_KEY` | Nur bei `gemini` erforderlich |
 | `GEMINI_MODEL` | Standard: `gemini-3.1-flash-lite` (günstig, für neue Keys verfügbar). Teurer: `gemini-3.6-flash`. `gemini-2.5-flash*` oft gesperrt. |
 | `PORT` | API-Port (Standard: `8787`) |
+| `HOST` | Bind-Adresse (`127.0.0.1` lokal, `0.0.0.0` online) |
+| `ACCESS_TOKEN` | Optional — Zugangscode für API/UI (online empfohlen) |
+| `DB_PATH` | SQLite-Pfad (online: `/data/agent-circle.db` auf Volume) |
+
+### Online (Smartphone, privat)
+
+Anleitung: [docs/deploy-online.md](docs/deploy-online.md) — Docker + Railway, ein Container.
 
 ### Mock-Mode
 

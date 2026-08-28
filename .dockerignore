@@ -1,0 +1,12 @@
+node_modules
+**/node_modules
+dist
+**/dist
+.git
+.env
+*.db
+*.db-journal
+.DS_Store
+.superpowers
+docs/superpowers
+.cursor

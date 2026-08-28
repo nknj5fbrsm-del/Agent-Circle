@@ -13,6 +13,8 @@ import {
   type SessionCostSummary,
   type TeamTemplate,
 } from "./api/client";
+import { authHeaders, captureTokenFromUrl } from "./auth";
+import { AccessGate } from "./components/AccessGate";
 import { ApprovalDock } from "./components/ApprovalDock";
 import { CostBar } from "./components/CostBar";
 import { RevisionDialog } from "./components/RevisionDialog";
@@ -36,7 +38,10 @@ const sessionStatusLabels: Record<SessionStatus, string> = {
 
 const SESSION_STORAGE_KEY = "agent-circle.session-id";
 
+type AccessState = "checking" | "locked" | "open";
+
 export default function App() {
+  const [access, setAccess] = useState<AccessState>("checking");
   const [templates, setTemplates] = useState<TeamTemplate[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [session, setSession] = useState<Session | null>(null);
@@ -54,8 +59,28 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    api.templates().then(setTemplates).catch((reason: Error) => setError(reason.message));
+    captureTokenFromUrl();
+    void (async () => {
+      try {
+        const health = (await fetch("/api/health").then((response) => response.json())) as {
+          auth?: boolean;
+        };
+        if (!health.auth) {
+          setAccess("open");
+          return;
+        }
+        const response = await fetch("/api/templates", { headers: authHeaders() });
+        setAccess(response.ok ? "open" : "locked");
+      } catch {
+        setAccess("locked");
+      }
+    })();
   }, []);
+
+  useEffect(() => {
+    if (access !== "open") return;
+    api.templates().then(setTemplates).catch((reason: Error) => setError(reason.message));
+  }, [access]);
 
   useEffect(() => {
     if (!session && !restoring) {
@@ -64,6 +89,7 @@ export default function App() {
   }, [session, restoring, refreshSessions]);
 
   useEffect(() => {
+    if (access !== "open") return;
     const sessionId = localStorage.getItem(SESSION_STORAGE_KEY);
     if (!sessionId) {
       setRestoring(false);
@@ -85,7 +111,7 @@ export default function App() {
         setError(reason.message);
       })
       .finally(() => setRestoring(false));
-  }, []);
+  }, [access]);
 
   useEffect(() => {
     if (session?.id) {
@@ -238,6 +264,21 @@ export default function App() {
       setBusy(false);
     }
   };
+
+  if (access === "checking") {
+    return null;
+  }
+
+  if (access === "locked") {
+    return (
+      <AccessGate
+        onUnlock={() => {
+          setAccess("open");
+          api.templates().then(setTemplates).catch((reason: Error) => setError(reason.message));
+        }}
+      />
+    );
+  }
 
   if (!session) {
     if (restoring) return null;

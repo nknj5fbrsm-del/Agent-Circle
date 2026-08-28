@@ -1,5 +1,6 @@
 import type { SessionEvent } from "@agent-circle/shared";
 import { useEffect, useRef } from "react";
+import { withAccessToken } from "../auth";
 
 const eventTypes: SessionEvent["type"][] = [
   "session_updated",
@@ -19,7 +20,7 @@ export function useSessionEvents(
 
   useEffect(() => {
     if (!sessionId) return;
-    const source = new EventSource(`/api/sessions/${sessionId}/events`);
+    const source = new EventSource(withAccessToken(`/api/sessions/${sessionId}/events`));
     const handleEvent = (raw: Event) => {
       try {
         handlerRef.current(JSON.parse((raw as MessageEvent<string>).data) as SessionEvent);

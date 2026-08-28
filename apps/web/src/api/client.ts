@@ -1,4 +1,5 @@
 import type { Agent, Message, Session, Topic } from "@agent-circle/shared";
+import { authHeaders, withAccessToken } from "../auth";
 
 export interface AgentDraft {
   name: string;
@@ -43,7 +44,7 @@ export interface SessionCostSummary {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
     ...init,
-    headers: { "Content-Type": "application/json", ...init?.headers },
+    headers: { "Content-Type": "application/json", ...authHeaders(), ...init?.headers },
   });
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { error?: string } | null;

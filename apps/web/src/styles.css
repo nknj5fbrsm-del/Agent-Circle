@@ -514,6 +514,24 @@ input:focus, textarea:focus, select:focus { border-color: var(--teal); box-shado
   .cost-bar { grid-template-columns: 1fr auto; }
 }
 
+.access-gate {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 1.5rem;
+}
+.access-panel {
+  width: min(24rem, 100%);
+  padding: 1.5rem;
+  border: 1px solid var(--line);
+  background: rgba(8, 22, 28, 0.92);
+}
+.access-panel h1 {
+  font-family: "Syne";
+  margin: 0.5rem 0;
+  color: #edfafa;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
 }

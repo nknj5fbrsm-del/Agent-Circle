@@ -24,7 +24,9 @@ describe("App session reload", () => {
       vi.fn(async (input: RequestInfo | URL) => {
         const path = String(input);
         const body =
-          path === "/api/templates"
+          path === "/api/health"
+            ? { ok: true, auth: false }
+            : path === "/api/templates"
             ? []
             : path === "/api/sessions/session-1"
               ? {

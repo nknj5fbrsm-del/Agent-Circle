@@ -243,7 +243,7 @@ export function StartScreen({
             <button
               type="button"
               className="add-agent"
-              disabled={agents.length >= maxAgents}
+              disabled={agents.length >= parsedMaxAgents}
               onClick={() => setAgents((current) => [...current, blankAgent(current.length)])}
             >
               + Agent hinzufügen
