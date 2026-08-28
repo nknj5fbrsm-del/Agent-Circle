@@ -3,16 +3,20 @@ import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { OrchestratorEngine, DEFAULT_MAX_AGENTS, DEFAULT_MAX_TURNS } from "../orchestrator/engine";
 import { getTemplate, listTemplates, suggestTeam } from "../orchestrator/templates";
-import { createGeminiProvider } from "../providers/gemini";
+import { suggestTeamWithLlm } from "../orchestrator/suggest-team";
+import { createGeminiProvider, createGeminiTextClient } from "../providers/gemini";
 import { createMockProvider } from "../providers/mock";
 import type { LlmProvider } from "../providers/types";
 import { sumSessionCost } from "../cost/ledger";
 import {
   createSession,
+  deleteSession,
   getSession,
   listAgents,
   listMessages,
+  listSessions,
 } from "../repos/sessions";
+import type { TeamSuggestTextClient } from "../orchestrator/suggest-team";
 
 interface CreateSessionBody {
   title?: unknown;
@@ -139,12 +143,12 @@ function parseCreateBody(body: CreateSessionBody) {
   const softCostUsd = positiveNumber(
     body.softCostUsd,
     "softCostUsd",
-    envCostDefault("SOFT_COST_USD", 1)
+    envCostDefault("SOFT_COST_USD", 0.5)
   );
   const hardCostUsd = positiveNumber(
     body.hardCostUsd,
     "hardCostUsd",
-    envCostDefault("HARD_COST_USD", 5)
+    envCostDefault("HARD_COST_USD", 2)
   );
   if (agents.length > maxAgents) {
     throw new ApiError(400, "maxAgents cannot be smaller than the initial team");
@@ -168,13 +172,30 @@ function sessionPayload(session: Session): { session: Session; agents: Agent[] }
   return { session, agents: listAgents(session.id) };
 }
 
+function teamSuggestClientFromEnv(): TeamSuggestTextClient | null {
+  const provider = process.env.LLM_PROVIDER ?? "mock";
+  if (provider !== "gemini") {
+    return null;
+  }
+  try {
+    return createGeminiTextClient();
+  } catch {
+    return null;
+  }
+}
+
 export function createSessionApp(options?: {
   providerFactory?: () => LlmProvider;
+  teamSuggestClient?: TeamSuggestTextClient | null;
 }): Hono {
   const app = new Hono();
   const engines = new Map<string, OrchestratorEngine>();
   const loops = new Map<string, Promise<void>>();
   const createProvider = options?.providerFactory ?? providerFromEnv;
+  const teamSuggestClient =
+    options?.teamSuggestClient === undefined
+      ? teamSuggestClientFromEnv()
+      : options.teamSuggestClient;
 
   const requireSession = (id: string): Session => {
     const session = getSession(id);
@@ -229,11 +250,29 @@ export function createSessionApp(options?: {
 
   app.get("/api/templates", (c) => c.json(listTemplates()));
 
+  app.get("/api/templates/suggest", async (c) => {
+    const goal = c.req.query("goal") ?? "";
+    const topic = c.req.query("topic") === "project" ? "project" : "brainstorm";
+    const template = await suggestTeamWithLlm(goal, topic, teamSuggestClient);
+    return c.json(template);
+  });
+
+  app.get("/api/sessions", (c) => c.json(listSessions()));
+
   app.post("/api/sessions", async (c) => {
     const input = parseCreateBody(await c.req.json<CreateSessionBody>());
     const created = createSession(input);
     engines.set(created.session.id, new OrchestratorEngine(createProvider()));
     return c.json(created, 201);
+  });
+
+  app.delete("/api/sessions/:id", (c) => {
+    const id = c.req.param("id");
+    requireSession(id);
+    deleteSession(id);
+    engines.delete(id);
+    loops.delete(id);
+    return c.body(null, 204);
   });
 
   app.get("/api/sessions/:id", (c) => {
@@ -250,6 +289,26 @@ export function createSessionApp(options?: {
     const id = c.req.param("id");
     requireSession(id);
     return c.json(listMessages(id));
+  });
+
+  app.post("/api/sessions/:id/revise", async (c) => {
+    const id = c.req.param("id");
+    requireSession(id);
+    const body = await c.req.json<{ brief?: unknown; extraTurns?: unknown }>();
+    const brief = requiredText(body.brief, "brief");
+    const extraTurns = positiveInteger(body.extraTurns, "extraTurns", 15);
+    if (extraTurns < 5 || extraTurns > 50) {
+      throw new ApiError(400, "extraTurns must be between 5 and 50");
+    }
+    try {
+      const session = engineFor(id).revise(id, { brief, extraTurns });
+      runLoop(id);
+      return c.json(session);
+    } catch (reason) {
+      const message =
+        reason instanceof Error ? reason.message : "Revision fehlgeschlagen";
+      throw new ApiError(409, message);
+    }
   });
 
   app.post("/api/sessions/:id/:action", (c) => {
@@ -273,17 +332,33 @@ export function createSessionApp(options?: {
     return c.json(session);
   });
 
-  app.post("/api/sessions/:id/gates/:gateId/:decision", (c) => {
+  app.post("/api/sessions/:id/gates/:gateId/:decision", async (c) => {
     const id = c.req.param("id");
     const engine = engineFor(id);
     const decision = c.req.param("decision");
-    let session: Session;
+    const gateId = c.req.param("gateId");
+    let answer: string | undefined;
     if (decision === "approve") {
-      session = engine.approveGate(id, c.req.param("gateId"));
-    } else if (decision === "reject") {
-      session = engine.rejectGate(id, c.req.param("gateId"));
-    } else {
-      throw new ApiError(404, `Unknown gate decision: ${decision}`);
+      const body = await c.req
+        .json<{ answer?: unknown }>()
+        .catch(() => ({} as { answer?: unknown }));
+      if (typeof body.answer === "string" && body.answer.trim()) {
+        answer = body.answer.trim();
+      }
+    }
+    let session: Session;
+    try {
+      if (decision === "approve") {
+        session = engine.approveGate(id, gateId, { answer });
+      } else if (decision === "reject") {
+        session = engine.rejectGate(id, gateId);
+      } else {
+        throw new ApiError(404, `Unknown gate decision: ${decision}`);
+      }
+    } catch (reason) {
+      const message =
+        reason instanceof Error ? reason.message : "Freigabe fehlgeschlagen";
+      throw new ApiError(409, message);
     }
     if (session.status === "running") {
       runLoop(id);

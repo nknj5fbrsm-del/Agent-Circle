@@ -6,6 +6,7 @@ export const messageTypeLabels: Record<MessageType, string> = {
   question: "Frage",
   decision: "Entscheidung",
   system: "System",
+  user: "Nutzer",
 };
 
 export function formatMessageTime(createdAt: number): string {

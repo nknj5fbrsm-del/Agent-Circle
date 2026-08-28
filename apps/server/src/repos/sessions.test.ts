@@ -23,4 +23,36 @@ describe("sessions repo", () => {
     expect(loaded?.goal).toBe("Brainstorm Q3");
     expect(listAgents(session.id)).toHaveLength(2);
   });
+
+  it("seeds suno result template for songwriting teams", () => {
+    const { session } = createSession({
+      title: "Neuer Song",
+      goal: "Dark pop für Suno",
+      topic: "brainstorm",
+      maxTurns: 40,
+      maxAgents: 8,
+      agents: [
+        { name: "Lyrik", role: "Lyriker:in", focus: "Text", avatarKey: "L" },
+        { name: "Suno Prompt", role: "Suno", focus: "Style", avatarKey: "S" },
+      ],
+    });
+    expect(getSession(session.id)?.resultMarkdown).toContain("## Style Prompt");
+    expect(getSession(session.id)?.resultMarkdown).toContain("## Lyrics");
+  });
+
+  it("seeds app result template for software teams", () => {
+    const { session } = createSession({
+      title: "Pendler App",
+      goal: "Live-Abfahrten",
+      topic: "project",
+      maxTurns: 40,
+      maxAgents: 8,
+      agents: [
+        { name: "Produkt", role: "PO", focus: "Scope", avatarKey: "P" },
+        { name: "Spec-Monteur", role: "Spec", focus: "Paket", avatarKey: "S" },
+      ],
+    });
+    expect(getSession(session.id)?.resultMarkdown).toContain("## User Journey");
+    expect(getSession(session.id)?.resultMarkdown).toContain("## UX / Screens");
+  });
 });

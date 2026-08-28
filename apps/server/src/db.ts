@@ -36,6 +36,19 @@ export function migrate(): void {
       "ALTER TABLE sessions ADD COLUMN hard_cost_usd REAL NOT NULL DEFAULT 5"
     );
   }
+  if (!columns.has("result_markdown")) {
+    database.exec(
+      "ALTER TABLE sessions ADD COLUMN result_markdown TEXT NOT NULL DEFAULT ''"
+    );
+  }
+  if (!columns.has("revision_brief")) {
+    database.exec("ALTER TABLE sessions ADD COLUMN revision_brief TEXT");
+  }
+  if (!columns.has("revision_anchor_turn")) {
+    database.exec(
+      "ALTER TABLE sessions ADD COLUMN revision_anchor_turn INTEGER"
+    );
+  }
 }
 
 export function getDb(): Database.Database {

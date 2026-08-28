@@ -16,6 +16,9 @@ describe("shared types", () => {
       turnCount: 0,
       createdAt: 0,
       updatedAt: 0,
+      resultMarkdown: "",
+      revisionBrief: null,
+      revisionAnchorTurn: null,
     };
     expect(session.topic).toBe("brainstorm");
   });

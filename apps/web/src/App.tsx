@@ -15,12 +15,13 @@ import {
 } from "./api/client";
 import { ApprovalDock } from "./components/ApprovalDock";
 import { CostBar } from "./components/CostBar";
+import { RevisionDialog } from "./components/RevisionDialog";
 import { Sidebar } from "./components/Sidebar";
 import { StartScreen } from "./components/StartScreen";
 import { ViewSwitch, type SessionView } from "./components/ViewSwitch";
+import { ResultView } from "./components/views/ResultView";
 import { DetailView } from "./components/views/DetailView";
 import { GraphView } from "./components/views/GraphView";
-import { KanbanView } from "./components/views/KanbanView";
 import { TimelineView } from "./components/views/TimelineView";
 import { useSessionEvents } from "./hooks/useSessionEvents";
 
@@ -37,18 +38,30 @@ const SESSION_STORAGE_KEY = "agent-circle.session-id";
 
 export default function App() {
   const [templates, setTemplates] = useState<TeamTemplate[]>([]);
+  const [sessions, setSessions] = useState<Session[]>([]);
   const [session, setSession] = useState<Session | null>(null);
   const [agents, setAgents] = useState<Agent[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
-  const [activeView, setActiveView] = useState<SessionView>("graph");
+  const [activeView, setActiveView] = useState<SessionView>("result");
   const [cost, setCost] = useState<SessionCostSummary | null>(null);
   const [busy, setBusy] = useState(false);
   const [restoring, setRestoring] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [revisionOpen, setRevisionOpen] = useState(false);
+
+  const refreshSessions = useCallback(() => {
+    api.sessions().then(setSessions).catch((reason: Error) => setError(reason.message));
+  }, []);
 
   useEffect(() => {
     api.templates().then(setTemplates).catch((reason: Error) => setError(reason.message));
   }, []);
+
+  useEffect(() => {
+    if (!session && !restoring) {
+      refreshSessions();
+    }
+  }, [session, restoring, refreshSessions]);
 
   useEffect(() => {
     const sessionId = localStorage.getItem(SESSION_STORAGE_KEY);
@@ -123,7 +136,7 @@ export default function App() {
       setSession(created.session);
       setAgents(created.agents);
       setMessages([]);
-      setActiveView("graph");
+      setActiveView("result");
       setSession(await api.action(created.session.id, "start"));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Session konnte nicht starten");
@@ -142,13 +155,85 @@ export default function App() {
     }
   };
 
-  const decideGate = async (decision: "approve" | "reject") => {
+  const startRevision = async (input: { brief: string; extraTurns: number }) => {
+    if (!session) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const updated = await api.revise(session.id, input);
+      setSession(updated);
+      setRevisionOpen(false);
+      setActiveView("timeline");
+      const restoredMessages = await api.sessionMessages(session.id);
+      setMessages(restoredMessages);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Revision fehlgeschlagen");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const decideGate = async (decision: "approve" | "reject", answer?: string) => {
     if (!session?.pendingGate) return;
     setBusy(true);
     try {
-      setSession(await api.decideGate(session.id, session.pendingGate.id, decision));
+      setSession(
+        await api.decideGate(session.id, session.pendingGate.id, decision, answer)
+      );
+      if (answer) {
+        const restoredMessages = await api.sessionMessages(session.id);
+        setMessages(restoredMessages);
+      }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Freigabe fehlgeschlagen");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const newSession = () => {
+    localStorage.removeItem(SESSION_STORAGE_KEY);
+    setSession(null);
+    setAgents([]);
+    setMessages([]);
+    setCost(null);
+    setError(null);
+    setActiveView("result");
+  };
+
+  const openSession = async (sessionId: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const [payload, restoredCost, restoredMessages] = await Promise.all([
+        api.session(sessionId),
+        api.sessionCost(sessionId),
+        api.sessionMessages(sessionId),
+      ]);
+      setSession(payload.session);
+      setAgents(payload.agents);
+      setCost(restoredCost);
+      setMessages(restoredMessages);
+      setActiveView("result");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Session konnte nicht geladen werden");
+      refreshSessions();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const deleteStoredSession = async (sessionId: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.deleteSession(sessionId);
+      if (localStorage.getItem(SESSION_STORAGE_KEY) === sessionId) {
+        localStorage.removeItem(SESSION_STORAGE_KEY);
+      }
+      refreshSessions();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Session konnte nicht gelöscht werden");
     } finally {
       setBusy(false);
     }
@@ -159,9 +244,12 @@ export default function App() {
     return (
       <StartScreen
         templates={templates}
+        sessions={sessions}
         loading={busy}
         error={error}
         onStart={startSession}
+        onOpenSession={openSession}
+        onDeleteSession={deleteStoredSession}
       />
     );
   }
@@ -173,7 +261,9 @@ export default function App() {
         <header className="workspace-header">
           <div>
             <span className="eyebrow">Live-Sitzung · {session.topic === "project" ? "Projekt" : "Brainstorm"}</span>
-            <h1>{session.title}</h1>
+            <h1 className="session-heading" title={session.goal}>
+              {session.title}
+            </h1>
           </div>
           <div className={`session-status status-${session.status}`}>
             <i />{sessionStatusLabels[session.status]}
@@ -184,15 +274,32 @@ export default function App() {
           <div className="stage-content">
             <ViewSwitch active={activeView} onChange={setActiveView} />
             <div className="stage-panel" role="tabpanel">
-              {activeView === "graph" && <GraphView agents={agents} messages={messages} />}
-              {activeView === "timeline" && <TimelineView agents={agents} messages={messages} />}
-              {activeView === "kanban" && <KanbanView />}
-              {activeView === "detail" && <DetailView />}
+              {activeView === "result" && (
+                <ResultView
+                  resultMarkdown={session.resultMarkdown}
+                  title={session.goal}
+                />
+              )}
+              {activeView === "timeline" && (
+                <TimelineView agents={agents} messages={messages} />
+              )}
+              {activeView === "detail" && (
+                <DetailView agents={agents} messages={messages} />
+              )}
+              {activeView === "graph" && (
+                <GraphView agents={agents} messages={messages} />
+              )}
             </div>
           </div>
         </main>
         {error && <div className="shell-error" role="alert">{error}</div>}
         <ApprovalDock gate={session.pendingGate} onDecision={decideGate} busy={busy} />
+        <RevisionDialog
+          open={revisionOpen}
+          busy={busy}
+          onCancel={() => setRevisionOpen(false)}
+          onConfirm={(input) => void startRevision(input)}
+        />
         <CostBar
           costUsd={cost?.unknown ? null : (cost?.usd ?? null)}
           tokens={{
@@ -207,6 +314,8 @@ export default function App() {
           onPause={() => void runAction("pause")}
           onResume={() => void runAction("resume")}
           onStop={() => void runAction("stop")}
+          onNewSession={newSession}
+          onRevise={() => setRevisionOpen(true)}
         />
       </section>
     </div>

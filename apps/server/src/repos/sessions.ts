@@ -10,6 +10,14 @@ import type {
   Topic,
 } from "@agent-circle/shared";
 import { getDb } from "../db";
+import {
+  APP_RESULT_TEMPLATE,
+  isAppSoftwareSession,
+} from "../orchestrator/app-software-process";
+import {
+  isSunoSongwritingSession,
+  SUNO_RESULT_TEMPLATE,
+} from "../orchestrator/suno-prompt";
 
 interface SessionRow {
   id: string;
@@ -23,6 +31,9 @@ interface SessionRow {
   hard_cost_usd: number;
   turn_count: number;
   pending_gate_json: string | null;
+  result_markdown: string;
+  revision_brief: string | null;
+  revision_anchor_turn: number | null;
   created_at: number;
   updated_at: number;
 }
@@ -89,6 +100,12 @@ function rowToSession(row: SessionRow): Session {
     hardCostUsd: row.hard_cost_usd,
     turnCount: row.turn_count,
     pendingGate,
+    resultMarkdown: row.result_markdown ?? "",
+    revisionBrief: row.revision_brief ?? null,
+    revisionAnchorTurn:
+      typeof row.revision_anchor_turn === "number"
+        ? row.revision_anchor_turn
+        : null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -127,11 +144,17 @@ export function createSession(input: CreateSessionInput): {
   const now = Date.now();
   const sessionId = randomUUID();
 
+  const initialResult = isSunoSongwritingSession(input.agents)
+    ? SUNO_RESULT_TEMPLATE
+    : isAppSoftwareSession(input.agents)
+      ? APP_RESULT_TEMPLATE
+      : "";
+
   const insertSession = db.prepare(`
     INSERT INTO sessions (
       id, title, goal, topic, status, max_turns, max_agents, turn_count,
-      soft_cost_usd, hard_cost_usd, pending_gate_json, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, NULL, ?, ?)
+      soft_cost_usd, hard_cost_usd, pending_gate_json, result_markdown, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, NULL, ?, ?, ?)
   `);
 
   const insertAgent = db.prepare(`
@@ -160,8 +183,9 @@ export function createSession(input: CreateSessionInput): {
       "paused",
       input.maxTurns,
       input.maxAgents,
-      input.softCostUsd ?? 1,
-      input.hardCostUsd ?? 5,
+      input.softCostUsd ?? 0.5,
+      input.hardCostUsd ?? 2,
+      initialResult,
       now,
       now
     );
@@ -189,6 +213,18 @@ export function getSession(id: string): Session | null {
     .prepare("SELECT * FROM sessions WHERE id = ?")
     .get(id) as SessionRow | undefined;
   return row ? rowToSession(row) : null;
+}
+
+export function listSessions(): Session[] {
+  const rows = getDb()
+    .prepare("SELECT * FROM sessions ORDER BY updated_at DESC, created_at DESC")
+    .all() as SessionRow[];
+  return rows.map(rowToSession);
+}
+
+export function deleteSession(id: string): boolean {
+  const result = getDb().prepare("DELETE FROM sessions WHERE id = ?").run(id);
+  return result.changes > 0;
 }
 
 export function listAgents(sessionId: string): Agent[] {
@@ -334,6 +370,17 @@ export function updateSessionStatus(
   return getSession(sessionId)!;
 }
 
+export function updateSessionResult(
+  sessionId: string,
+  resultMarkdown: string
+): Session {
+  const now = Date.now();
+  getDb().prepare(`
+    UPDATE sessions SET result_markdown = ?, updated_at = ? WHERE id = ?
+  `).run(resultMarkdown, now, sessionId);
+  return getSession(sessionId)!;
+}
+
 export function incrementTurn(sessionId: string): Session {
   const db = getDb();
   const now = Date.now();
@@ -369,5 +416,29 @@ export function increaseHardCostLimit(
     SET hard_cost_usd = hard_cost_usd + ?, updated_at = ?
     WHERE id = ?
   `).run(additionalCostUsd, now, sessionId);
+  return getSession(sessionId)!;
+}
+
+export function startSessionRevision(
+  sessionId: string,
+  brief: string,
+  anchorTurn: number
+): Session {
+  const now = Date.now();
+  getDb().prepare(`
+    UPDATE sessions
+    SET revision_brief = ?, revision_anchor_turn = ?, updated_at = ?
+    WHERE id = ?
+  `).run(brief, anchorTurn, now, sessionId);
+  return getSession(sessionId)!;
+}
+
+export function clearSessionRevision(sessionId: string): Session {
+  const now = Date.now();
+  getDb().prepare(`
+    UPDATE sessions
+    SET revision_brief = NULL, revision_anchor_turn = NULL, updated_at = ?
+    WHERE id = ?
+  `).run(now, sessionId);
   return getSession(sessionId)!;
 }

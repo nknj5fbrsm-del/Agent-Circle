@@ -12,13 +12,15 @@ export type MessageType =
   | "critique"
   | "question"
   | "decision"
-  | "system";
+  | "system"
+  | "user";
 export type GateKind =
   | "spawn_agent"
   | "focus_change"
   | "finish"
   | "continue_limits"
-  | "continue_cost";
+  | "continue_cost"
+  | "ask_user";
 
 export interface Session {
   id: string;
@@ -32,6 +34,11 @@ export interface Session {
   hardCostUsd: number;
   turnCount: number;
   pendingGate?: PendingGate | null;
+  resultMarkdown: string;
+  /** Nutzer-Brief für laufende/zuletzt gestartete Revision; null = keine Revision aktiv. */
+  revisionBrief: string | null;
+  /** turnCount beim Start der Revision; null = keine Revision aktiv. */
+  revisionAnchorTurn: number | null;
   createdAt: number;
   updatedAt: number;
 }

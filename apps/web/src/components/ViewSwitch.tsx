@@ -1,4 +1,4 @@
-export type SessionView = "graph" | "timeline" | "kanban" | "detail";
+export type SessionView = "result" | "timeline" | "detail" | "graph";
 
 interface ViewSwitchProps {
   active: SessionView;
@@ -6,10 +6,10 @@ interface ViewSwitchProps {
 }
 
 const views: { id: SessionView; label: string }[] = [
-  { id: "graph", label: "Graph" },
-  { id: "timeline", label: "Timeline" },
-  { id: "kanban", label: "Kanban" },
+  { id: "result", label: "Ergebnis" },
+  { id: "timeline", label: "Verlauf" },
   { id: "detail", label: "Detail" },
+  { id: "graph", label: "Graph" },
 ];
 
 export function ViewSwitch({ active, onChange }: ViewSwitchProps) {

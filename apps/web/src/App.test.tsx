@@ -48,6 +48,9 @@ describe("App session reload", () => {
                     },
                     createdAt: 1,
                     updatedAt: 2,
+                    resultMarkdown: "",
+                    revisionBrief: null,
+                    revisionAnchorTurn: null,
                   },
                   agents: [],
                 }

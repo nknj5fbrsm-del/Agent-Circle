@@ -11,6 +11,7 @@ import type { LlmProvider } from "../providers/types";
 import { recordCost, sumSessionCost } from "../cost/ledger";
 import {
   clearPendingGate,
+  clearSessionRevision,
   getSession,
   increaseHardCostLimit,
   increaseMaxTurns,
@@ -20,13 +21,40 @@ import {
   listAgents,
   listMessages,
   setPendingGate,
+  startSessionRevision,
   updateAgentFocus,
   updateAgentStatus,
+  updateSessionResult,
   updateSessionStatus,
 } from "../repos/sessions";
+import {
+  canUpdateAppResult,
+  getAppCreativePhase,
+  isAppDecisionLogComplete,
+  isAppSoftwareSession,
+  listMissingAppDecisionMarkers,
+  APP_ASSEMBLER_NAME,
+} from "./app-software-process";
 import { buildContext } from "./context";
+import {
+  evaluateStructuredFinish,
+  extractFinishIntent,
+} from "./finish-guard";
+import {
+  extractJsonStringField,
+  extractResultMarkdown,
+  parseJsonObject as parseJsonObjectRobust,
+} from "./json-parse";
+import {
+  canUpdateSunoResult,
+  getSunoCreativePhase,
+  isDecisionLogComplete,
+  isSunoSongwritingSession,
+  listMissingSunoDecisionMarkers,
+} from "./suno-prompt";
+import { resolveTimelineBody, resolveTimelineType } from "./timeline";
 
-export const DEFAULT_MAX_TURNS = 100;
+export const DEFAULT_MAX_TURNS = 40;
 export const DEFAULT_MAX_AGENTS = 8;
 
 const gateKinds = new Set<GateKind>([
@@ -34,6 +62,7 @@ const gateKinds = new Set<GateKind>([
   "focus_change",
   "finish",
   "continue_limits",
+  "ask_user",
 ]);
 
 interface GateProposal {
@@ -75,34 +104,75 @@ function isValidGateProposal(
       additionalTurns > 0
     );
   }
+  if (proposal.gate === "ask_user") {
+    const question =
+      typeof proposal.payload.question === "string"
+        ? proposal.payload.question.trim()
+        : proposal.summary.trim();
+    return question.length > 0;
+  }
   return true;
 }
 
 /**
  * Models may request approval with raw JSON or a JSON fence:
- * { "gate": "spawn_agent"|"focus_change"|"finish"|"continue_limits",
+ * { "gate": "spawn_agent"|"focus_change"|"finish"|"continue_limits"|"ask_user",
  *   "summary": "…", "payload": { … } }
+ * Optional living-document fields: "result" (full markdown) and "message" (timeline note).
  */
 export function parseGateProposal(text: string): GateProposal | null {
-  const trimmed = text.trim();
-  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
-  const candidate = fenced?.[1] ?? trimmed;
-  try {
-    const parsed = JSON.parse(candidate) as Partial<GateProposal>;
-    if (
-      typeof parsed.gate !== "string" ||
-      !gateKinds.has(parsed.gate as GateKind) ||
-      typeof parsed.summary !== "string" ||
-      !parsed.payload ||
-      typeof parsed.payload !== "object" ||
-      Array.isArray(parsed.payload)
-    ) {
-      return null;
-    }
-    return parsed as GateProposal;
-  } catch {
+  const parsed = parseJsonObject(text);
+  if (!parsed) return null;
+  if (
+    typeof parsed.gate !== "string" ||
+    !gateKinds.has(parsed.gate as GateKind) ||
+    typeof parsed.summary !== "string" ||
+    !parsed.payload ||
+    typeof parsed.payload !== "object" ||
+    Array.isArray(parsed.payload)
+  ) {
     return null;
   }
+  return parsed as unknown as GateProposal;
+}
+
+function parseJsonObject(text: string): Record<string, unknown> | null {
+  return parseJsonObjectRobust(text);
+}
+
+export function parseAgentOutput(text: string): {
+  gate: GateProposal | null;
+  result: string | null;
+  message: string | null;
+} {
+  const parsed = parseJsonObject(text);
+  if (!parsed) {
+    const recoveredResult = extractResultMarkdown(text);
+    const recoveredMessage = extractJsonStringField(text, "message");
+    return {
+      gate: null,
+      result: recoveredResult,
+      message: recoveredMessage ?? (recoveredResult ? "Ergebnis aktualisiert." : text),
+    };
+  }
+  const result = typeof parsed.result === "string" ? parsed.result : null;
+  const message =
+    typeof parsed.message === "string" && parsed.message.trim().length > 0
+      ? parsed.message
+      : null;
+  return {
+    gate: parseGateProposal(text),
+    result,
+    message,
+  };
+}
+
+function looksLikeJsonBlob(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("{") || !trimmed.includes('"gate"')) {
+    return false;
+  }
+  return trimmed.includes('"result"') || trimmed.length > 400;
 }
 
 export class OrchestratorEngine {
@@ -131,7 +201,49 @@ export class OrchestratorEngine {
   }
 
   stop(sessionId: string): Session {
+    clearSessionRevision(sessionId);
     return this.setStatus(sessionId, "done");
+  }
+
+  revise(
+    sessionId: string,
+    input: { brief: string; extraTurns: number }
+  ): Session {
+    const session = this.requireSession(sessionId);
+    const revisable =
+      session.status === "done" ||
+      session.status === "error" ||
+      session.status === "limit_reached";
+    if (!revisable) {
+      throw new Error(
+        "Revision nur bei abgeschlossenen oder limitierten Sessions möglich"
+      );
+    }
+    if (session.pendingGate) {
+      clearPendingGate(sessionId);
+    }
+
+    const brief = input.brief.trim();
+    if (!brief) {
+      throw new Error("Änderungswünsche dürfen nicht leer sein");
+    }
+    const extraTurns = input.extraTurns;
+    if (!Number.isInteger(extraTurns) || extraTurns < 5 || extraTurns > 50) {
+      throw new Error("extraTurns must be an integer between 5 and 50");
+    }
+
+    startSessionRevision(sessionId, brief, session.turnCount);
+    increaseMaxTurns(sessionId, extraTurns);
+    const notice = insertMessage({
+      sessionId,
+      fromAgentId: null,
+      toAgentId: null,
+      type: "system",
+      body: `Revision gestartet (+${extraTurns} Züge).\n\nÄnderungswünsche:\n${brief}`,
+    });
+    this.emit({ type: "message_created", payload: notice });
+
+    return this.setStatus(sessionId, "running");
   }
 
   async tick(sessionId: string): Promise<void> {
@@ -147,7 +259,11 @@ export class OrchestratorEngine {
     }
   }
 
-  approveGate(sessionId: string, gateId: string): Session {
+  approveGate(
+    sessionId: string,
+    gateId: string,
+    options: { answer?: string } = {}
+  ): Session {
     const session = this.requireSession(sessionId);
     const gate = session.pendingGate;
     if (!gate || gate.id !== gateId) {
@@ -156,7 +272,28 @@ export class OrchestratorEngine {
 
     if (gate.kind === "finish") {
       clearPendingGate(sessionId);
+      clearSessionRevision(sessionId);
       return this.setStatus(sessionId, "done");
+    }
+    if (gate.kind === "ask_user") {
+      const answer = options.answer?.trim() ?? "";
+      if (!answer) {
+        throw new Error("Antwort darf nicht leer sein");
+      }
+      const fromAgentId =
+        typeof gate.payload.fromAgentId === "string"
+          ? gate.payload.fromAgentId
+          : null;
+      const reply = insertMessage({
+        sessionId,
+        fromAgentId: null,
+        toAgentId: fromAgentId,
+        type: "user",
+        body: answer,
+      });
+      this.emit({ type: "message_created", payload: reply });
+      clearPendingGate(sessionId);
+      return this.setStatus(sessionId, "running");
     }
     if (gate.kind === "spawn_agent") {
       const agents = listAgents(sessionId);
@@ -206,7 +343,22 @@ export class OrchestratorEngine {
     if (!session.pendingGate || session.pendingGate.id !== gateId) {
       throw new Error(`Pending gate not found: ${gateId}`);
     }
-    const wasCostGate = session.pendingGate.kind === "continue_cost";
+    const gate = session.pendingGate;
+    const wasCostGate = gate.kind === "continue_cost";
+    if (gate.kind === "ask_user") {
+      const fromAgentName =
+        typeof gate.payload.fromAgentName === "string"
+          ? gate.payload.fromAgentName
+          : "Agent";
+      const notice = insertMessage({
+        sessionId,
+        fromAgentId: null,
+        toAgentId: null,
+        type: "system",
+        body: `${fromAgentName}: Nutzer hat die Frage vorerst übersprungen — weiter ohne diese Klärung.`,
+      });
+      this.emit({ type: "message_created", payload: notice });
+    }
     clearPendingGate(sessionId);
     return this.setStatus(sessionId, wasCostGate ? "paused" : "running");
   }
@@ -248,27 +400,138 @@ export class OrchestratorEngine {
       });
       this.emit({ type: "cost_updated", payload: costEntry });
 
-      const proposal = parseGateProposal(result.text);
-      if (proposal && isValidGateProposal(proposal, agents)) {
+      const output = parseAgentOutput(result.text);
+      let discussionMessage = output.message;
+      const isSuno = isSunoSongwritingSession(agents);
+      const isApp = isAppSoftwareSession(agents);
+      const isStructured = isSuno || isApp;
+      const assemblerName = isSuno
+        ? "Suno Prompt"
+        : isApp
+          ? APP_ASSEMBLER_NAME
+          : null;
+
+      let resultApplied = false;
+      if (output.result !== null) {
+        const revisionAnchor = session.revisionAnchorTurn;
+        const mayWriteResult =
+          !isStructured ||
+          (isSuno &&
+            canUpdateSunoResult(
+              agent.name,
+              session.turnCount,
+              agents.length,
+              revisionAnchor
+            )) ||
+          (isApp &&
+            canUpdateAppResult(
+              agent.name,
+              session.turnCount,
+              agents.length,
+              revisionAnchor
+            ));
+        if (mayWriteResult) {
+          session = updateSessionResult(sessionId, output.result);
+          resultApplied = true;
+        }
+      }
+
+      let proposal =
+        output.gate && isValidGateProposal(output.gate, agents)
+          ? output.gate
+          : null;
+
+      if (!proposal && isStructured) {
+        const recovered = extractFinishIntent(result.text);
+        if (recovered) {
+          proposal = recovered;
+          if (!discussionMessage && recovered.message) {
+            discussionMessage = recovered.message;
+          }
+        }
+      }
+
+      let finishBlockDetail: string | null = null;
+      let blockedFinishSummary: string | null = null;
+      if (proposal?.gate === "finish" && isStructured && assemblerName) {
+        const revisionAnchor = session.revisionAnchorTurn;
+        const finishCheck = evaluateStructuredFinish({
+          agentName: agent.name,
+          assemblerName,
+          turnCount: session.turnCount,
+          agentCount: agents.length,
+          resultMarkdown: session.resultMarkdown,
+          hasUnappliedResultBundle:
+            output.result !== null && !resultApplied,
+          isDecisionLogComplete: isSuno
+            ? isDecisionLogComplete
+            : isAppDecisionLogComplete,
+          listMissingMarkers: isSuno
+            ? listMissingSunoDecisionMarkers
+            : listMissingAppDecisionMarkers,
+          getPhase: (turnCount, agentCount) =>
+            isSuno
+              ? getSunoCreativePhase(turnCount, agentCount, revisionAnchor)
+              : getAppCreativePhase(turnCount, agentCount, revisionAnchor),
+          revisionAnchorTurn: revisionAnchor,
+        });
+        if (!finishCheck.allowed) {
+          finishBlockDetail = finishCheck.detail;
+          blockedFinishSummary = proposal.summary;
+          proposal = null;
+        }
+      }
+
+      if (proposal) {
+        const payload = { ...proposal.payload };
+        if (proposal.gate === "ask_user") {
+          const question =
+            typeof payload.question === "string" && payload.question.trim()
+              ? payload.question.trim()
+              : proposal.summary.trim();
+          payload.question = question;
+          payload.fromAgentId = agent.id;
+          payload.fromAgentName = agent.name;
+        }
         const gate: PendingGate = {
           id: randomUUID(),
           kind: proposal.gate,
           summary: proposal.summary,
-          payload: proposal.payload,
+          payload,
           createdAt: Date.now(),
         };
         session = setPendingGate(sessionId, gate);
         this.emit({ type: "gate_pending", payload: gate });
-      } else {
-        const message = insertMessage({
-          sessionId,
-          fromAgentId: agent.id,
-          toAgentId: null,
-          type: "idea",
-          body: result.text,
-        });
-        this.emit({ type: "message_created", payload: message });
       }
+
+      const timelineBody = finishBlockDetail
+        ? [
+            discussionMessage?.trim() ||
+              blockedFinishSummary ||
+              "Finish-Versuch.",
+            "",
+            `⚠️ ${finishBlockDetail}`,
+          ].join("\n")
+        : resolveTimelineBody({
+            message: discussionMessage,
+            gateSummary: proposal?.summary ?? null,
+            resultApplied,
+            rawText: looksLikeJsonBlob(result.text)
+              ? discussionMessage ??
+                "Beitrag (JSON) — siehe Ergebnis-Dokument oder Freigabe."
+              : result.text,
+          });
+      const timelineMessage = insertMessage({
+        sessionId,
+        fromAgentId: agent.id,
+        toAgentId: null,
+        type: resolveTimelineType(
+          Boolean(proposal),
+          resultApplied || Boolean(finishBlockDetail)
+        ),
+        body: timelineBody,
+      });
+      this.emit({ type: "message_created", payload: timelineMessage });
 
       session = incrementTurn(sessionId);
       const totalCost = sumSessionCost(sessionId).usd;

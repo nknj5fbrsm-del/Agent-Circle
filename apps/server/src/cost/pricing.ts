@@ -9,8 +9,8 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 /**
  * Paid-tier rates locked from Google Gemini API pricing.
  * Mirror: pricing.defaults.json (refresh via refreshPricingIfDue, not live HTML scrape).
- * Source: https://ai.google.dev/gemini-api/docs/pricing — as of 2026-08-21
- * gemini-2.5-flash: $0.30/1M input, $2.50/1M output (incl. thinking), $0.03/1M cached
+ * Source: https://ai.google.dev/gemini-api/docs/pricing — as of 2026-08-27
+ * Default runtime model: gemini-3.1-flash-lite ($0.25/$1.50). 2.5-Familie oft für neue Keys gesperrt.
  */
 export interface ModelPricing {
   inputPerMillion: number;
@@ -20,11 +20,41 @@ export interface ModelPricing {
 }
 
 export const HARDCODED_DEFAULTS: Record<string, ModelPricing> = {
+  "gemini-2.5-flash-lite": {
+    inputPerMillion: 0.1,
+    outputPerMillion: 0.4,
+    cachedPerMillion: 0.01,
+    thinkingPerMillion: 0.4,
+  },
   "gemini-2.5-flash": {
     inputPerMillion: 0.3,
     outputPerMillion: 2.5,
     cachedPerMillion: 0.03,
     thinkingPerMillion: 2.5,
+  },
+  "gemini-3.1-flash-lite": {
+    inputPerMillion: 0.25,
+    outputPerMillion: 1.5,
+    cachedPerMillion: 0.025,
+    thinkingPerMillion: 1.5,
+  },
+  "gemini-3.5-flash-lite": {
+    inputPerMillion: 0.3,
+    outputPerMillion: 2.5,
+    cachedPerMillion: 0.03,
+    thinkingPerMillion: 2.5,
+  },
+  "gemini-3-flash-preview": {
+    inputPerMillion: 0.5,
+    outputPerMillion: 3.0,
+    cachedPerMillion: 0.05,
+    thinkingPerMillion: 3.0,
+  },
+  "gemini-3.6-flash": {
+    inputPerMillion: 1.5,
+    outputPerMillion: 7.5,
+    cachedPerMillion: 0.15,
+    thinkingPerMillion: 7.5,
   },
   mock: {
     inputPerMillion: 0,

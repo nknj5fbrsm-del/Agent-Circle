@@ -10,6 +10,10 @@ describe("mock provider", () => {
       agentRole: "Product Manager",
       agentFocus: "user stories",
       topic: "brainstorm",
+      resultFormat: "default",
+      turnCount: 0,
+      agentCount: 0,
+      currentResult: "",
       agents: [],
       recentMessages: [],
     });

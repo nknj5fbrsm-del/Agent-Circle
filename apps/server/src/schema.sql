@@ -10,6 +10,9 @@ CREATE TABLE IF NOT EXISTS sessions (
   hard_cost_usd REAL NOT NULL DEFAULT 5,
   turn_count INTEGER NOT NULL DEFAULT 0,
   pending_gate_json TEXT,
+  result_markdown TEXT NOT NULL DEFAULT '',
+  revision_brief TEXT,
+  revision_anchor_turn INTEGER,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );

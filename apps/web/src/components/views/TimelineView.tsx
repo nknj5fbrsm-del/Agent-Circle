@@ -23,8 +23,11 @@ export function TimelineView({ agents, messages }: TimelineViewProps) {
       {messages.map((message) => {
         const from = message.fromAgentId ? agentById.get(message.fromAgentId) : null;
         const to = message.toAgentId ? agentById.get(message.toAgentId) : null;
-        const label = from?.name ?? "System";
-        const avatar = from?.avatarKey ?? "S";
+        const label =
+          message.type === "user"
+            ? "Nutzer"
+            : from?.name ?? "System";
+        const avatar = message.type === "user" ? "Du" : from?.avatarKey ?? "S";
 
         return (
           <li className="timeline-item" key={message.id}>

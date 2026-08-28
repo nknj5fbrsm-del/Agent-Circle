@@ -17,6 +17,55 @@ describe("session HTTP API", () => {
     openDb(":memory:");
   });
 
+  it("lists sessions newest first and deletes a session", async () => {
+    const app = createSessionApp();
+
+    const first = await (
+      await app.request("/api/sessions", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ...input, title: "Erste", goal: "Erste" }),
+      })
+    ).json();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const second = await (
+      await app.request("/api/sessions", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ...input, title: "Zweite", goal: "Zweite" }),
+      })
+    ).json();
+
+    const listed = await app.request("/api/sessions");
+    expect(listed.status).toBe(200);
+    const sessions = await listed.json();
+    expect(sessions.map((item: { id: string }) => item.id)).toEqual([
+      second.session.id,
+      first.session.id,
+    ]);
+    expect(sessions[0]).toMatchObject({
+      title: "Zweite",
+      status: "paused",
+      turnCount: 0,
+      topic: "project",
+    });
+
+    const deleted = await app.request(`/api/sessions/${first.session.id}`, {
+      method: "DELETE",
+    });
+    expect(deleted.status).toBe(204);
+
+    const afterDelete = await (await app.request("/api/sessions")).json();
+    expect(afterDelete.map((item: { id: string }) => item.id)).toEqual([
+      second.session.id,
+    ]);
+
+    const missing = await app.request(`/api/sessions/${first.session.id}`, {
+      method: "DELETE",
+    });
+    expect(missing.status).toBe(404);
+  });
+
   it("creates a session and returns its agents from GET", async () => {
     const app = createSessionApp();
 
@@ -34,8 +83,8 @@ describe("session HTTP API", () => {
       status: "paused",
       maxTurns: 3,
       maxAgents: 6,
-      softCostUsd: 1,
-      hardCostUsd: 5,
+      softCostUsd: 0.5,
+      hardCostUsd: 2,
     });
     expect(created.agents).toHaveLength(4);
 
@@ -48,7 +97,7 @@ describe("session HTTP API", () => {
     const app = createSessionApp();
     const templates = await app.request("/api/templates");
     expect(templates.status).toBe(200);
-    expect(await templates.json()).toHaveLength(2);
+    expect(await templates.json()).toHaveLength(8);
 
     const createdResponse = await app.request("/api/sessions", {
       method: "POST",

@@ -1,12 +1,25 @@
 import { useMemo, useState } from "react";
-import type { AgentDraft, CreateSessionInput, TeamTemplate } from "../api/client";
+import type { Session } from "@agent-circle/shared";
+import { api, type AgentDraft, type CreateSessionInput, type TeamTemplate } from "../api/client";
 
 interface StartScreenProps {
   templates: TeamTemplate[];
+  sessions?: Session[];
   loading?: boolean;
   error?: string | null;
   onStart: (input: CreateSessionInput) => void | Promise<void>;
+  onOpenSession?: (sessionId: string) => void | Promise<void>;
+  onDeleteSession?: (sessionId: string) => void | Promise<void>;
 }
+
+const sessionStatusLabels: Record<Session["status"], string> = {
+  running: "Läuft",
+  paused: "Pausiert",
+  awaiting_approval: "Freigabe ausstehend",
+  done: "Abgeschlossen",
+  error: "Fehler",
+  limit_reached: "Limit erreicht",
+};
 
 const blankAgent = (index: number): AgentDraft => ({
   name: `Agent ${index + 1}`,
@@ -17,18 +30,27 @@ const blankAgent = (index: number): AgentDraft => ({
 
 export function StartScreen({
   templates,
+  sessions = [],
   loading = false,
   error,
   onStart,
+  onOpenSession,
+  onDeleteSession,
 }: StartScreenProps) {
   const [topic, setTopic] = useState<"project" | "brainstorm">("project");
   const [goal, setGoal] = useState("");
   const [templateId, setTemplateId] = useState("");
   const [agents, setAgents] = useState<AgentDraft[]>([]);
-  const [maxTurns, setMaxTurns] = useState(100);
-  const [maxAgents, setMaxAgents] = useState(8);
-  const [softCostUsd, setSoftCostUsd] = useState(1);
-  const [hardCostUsd, setHardCostUsd] = useState(5);
+  const [maxTurns, setMaxTurns] = useState("40");
+  const [maxAgents, setMaxAgents] = useState("8");
+  const [softCostUsd, setSoftCostUsd] = useState("0.5");
+  const [hardCostUsd, setHardCostUsd] = useState("2");
+  const [suggesting, setSuggesting] = useState(false);
+
+  const parsedMaxTurns = Number(maxTurns);
+  const parsedMaxAgents = Number(maxAgents);
+  const parsedSoftCostUsd = Number(softCostUsd);
+  const parsedHardCostUsd = Number(hardCostUsd);
 
   const selectedTemplate = useMemo(
     () => templates.find((template) => template.id === templateId),
@@ -39,17 +61,19 @@ export function StartScreen({
     if (!template) return;
     setTemplateId(template.id);
     setAgents(template.agents.map((agent) => ({ ...agent })));
-    setMaxAgents((current) => Math.max(current, template.agents.length));
+    setMaxAgents(String(Math.max(Number(maxAgents) || 0, template.agents.length, 8)));
   };
 
-  const suggest = () => {
-    const preferred =
-      templates.find((template) =>
-        topic === "project"
-          ? /project|plan/i.test(`${template.id} ${template.name}`)
-          : /brainstorm|idea/i.test(`${template.id} ${template.name}`)
-      ) ?? templates[0];
-    useTemplate(preferred);
+  const suggest = async () => {
+    setSuggesting(true);
+    try {
+      const template = await api.suggestTemplate(goal.trim(), topic);
+      useTemplate(template);
+    } catch {
+      useTemplate(templates[0]);
+    } finally {
+      setSuggesting(false);
+    }
   };
 
   const updateAgent = (index: number, field: keyof AgentDraft, value: string) => {
@@ -71,9 +95,11 @@ export function StartScreen({
   const canStart =
     goal.trim().length > 0 &&
     agents.length > 0 &&
-    agents.length <= maxAgents &&
-    softCostUsd > 0 &&
-    hardCostUsd > softCostUsd &&
+    agents.length <= parsedMaxAgents &&
+    parsedMaxTurns >= 1 &&
+    parsedMaxAgents >= Math.max(1, agents.length) &&
+    parsedSoftCostUsd > 0 &&
+    parsedHardCostUsd > parsedSoftCostUsd &&
     agents.every((agent) => agent.name.trim() && agent.role.trim() && agent.focus.trim());
 
   return (
@@ -102,10 +128,10 @@ export function StartScreen({
             goal: goal.trim(),
             topic,
             agents,
-            maxTurns,
-            maxAgents,
-            softCostUsd,
-            hardCostUsd,
+            maxTurns: parsedMaxTurns,
+            maxAgents: parsedMaxAgents,
+            softCostUsd: parsedSoftCostUsd,
+            hardCostUsd: parsedHardCostUsd,
           });
         }}
       >
@@ -161,12 +187,19 @@ export function StartScreen({
             >
               <option value="">Vorlage wählen</option>
               {templates.map((template) => (
-                <option key={template.id} value={template.id}>{template.name}</option>
+                <option key={template.id} value={template.id}>
+                  {template.name}
+                </option>
               ))}
             </select>
           </label>
-          <button className="button-secondary" type="button" onClick={suggest} disabled={!templates.length}>
-            Team vorschlagen
+          <button
+            className="button-secondary"
+            type="button"
+            onClick={() => void suggest()}
+            disabled={!templates.length || !goal.trim() || loading || suggesting}
+          >
+            {suggesting ? "Team wird vorgeschlagen…" : "Team vorschlagen"}
           </button>
         </div>
 
@@ -224,8 +257,9 @@ export function StartScreen({
             <input
               type="number"
               min={1}
+              inputMode="numeric"
               value={maxTurns}
-              onChange={(event) => setMaxTurns(Number(event.target.value))}
+              onChange={(event) => setMaxTurns(event.target.value)}
             />
           </label>
           <label className="field">
@@ -233,8 +267,9 @@ export function StartScreen({
             <input
               type="number"
               min={Math.max(1, agents.length)}
+              inputMode="numeric"
               value={maxAgents}
-              onChange={(event) => setMaxAgents(Number(event.target.value))}
+              onChange={(event) => setMaxAgents(event.target.value)}
             />
           </label>
           <label className="field">
@@ -243,8 +278,9 @@ export function StartScreen({
               type="number"
               min={0.01}
               step={0.01}
+              inputMode="decimal"
               value={softCostUsd}
-              onChange={(event) => setSoftCostUsd(Number(event.target.value))}
+              onChange={(event) => setSoftCostUsd(event.target.value)}
             />
           </label>
           <label className="field">
@@ -253,8 +289,9 @@ export function StartScreen({
               type="number"
               min={0.02}
               step={0.01}
+              inputMode="decimal"
               value={hardCostUsd}
-              onChange={(event) => setHardCostUsd(Number(event.target.value))}
+              onChange={(event) => setHardCostUsd(event.target.value)}
             />
           </label>
         </div>
@@ -265,6 +302,53 @@ export function StartScreen({
           <span aria-hidden="true">↗</span>
         </button>
       </form>
+
+      {sessions.length > 0 && (
+        <section className="session-list-panel" aria-labelledby="session-list-heading">
+          <div className="panel-heading">
+            <h2 id="session-list-heading">Gespeicherte Sessions</h2>
+            <strong>02</strong>
+          </div>
+          <ul className="session-list">
+            {sessions.map((item) => (
+              <li key={item.id} className="session-list-item">
+                <div>
+                  <strong>{item.goal}</strong>
+                  <span className={`session-list-status status-${item.status}`}>
+                    {sessionStatusLabels[item.status]}
+                  </span>
+                  <small>
+                    {item.topic === "project" ? "Projekt" : "Brainstorm"} · {item.turnCount} /{" "}
+                    {item.maxTurns} Züge ·{" "}
+                    {new Date(item.updatedAt).toLocaleString("de-DE", {
+                      dateStyle: "short",
+                      timeStyle: "short",
+                    })}
+                  </small>
+                </div>
+                <div className="session-list-actions">
+                  <button
+                    className="button-quiet"
+                    type="button"
+                    disabled={loading}
+                    onClick={() => void onOpenSession?.(item.id)}
+                  >
+                    Öffnen
+                  </button>
+                  <button
+                    className="button-danger"
+                    type="button"
+                    disabled={loading}
+                    onClick={() => void onDeleteSession?.(item.id)}
+                  >
+                    Löschen
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </main>
   );
 }

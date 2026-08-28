@@ -54,6 +54,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   templates: () => request<TeamTemplate[]>("/api/templates"),
+  suggestTemplate: (goal: string, topic: Topic) =>
+    request<TeamTemplate>(
+      `/api/templates/suggest?goal=${encodeURIComponent(goal)}&topic=${topic}`
+    ),
   createSession: (input: CreateSessionInput) =>
     request<SessionPayload>("/api/sessions", {
       method: "POST",
@@ -61,14 +65,33 @@ export const api = {
     }),
   session: (sessionId: string) =>
     request<SessionPayload>(`/api/sessions/${sessionId}`),
+  sessions: () => request<Session[]>("/api/sessions"),
+  deleteSession: async (sessionId: string) => {
+    const response = await fetch(`/api/sessions/${sessionId}`, { method: "DELETE" });
+    if (!response.ok && response.status !== 204) {
+      const body = (await response.json().catch(() => null)) as { error?: string } | null;
+      throw new Error(body?.error ?? `Anfrage fehlgeschlagen (${response.status})`);
+    }
+  },
   sessionCost: (sessionId: string) =>
     request<SessionCostSummary>(`/api/sessions/${sessionId}/cost`),
   sessionMessages: (sessionId: string) =>
     request<Message[]>(`/api/sessions/${sessionId}/messages`),
   action: (sessionId: string, action: "start" | "pause" | "resume" | "stop") =>
     request<Session>(`/api/sessions/${sessionId}/${action}`, { method: "POST" }),
-  decideGate: (sessionId: string, gateId: string, decision: "approve" | "reject") =>
+  revise: (sessionId: string, input: { brief: string; extraTurns: number }) =>
+    request<Session>(`/api/sessions/${sessionId}/revise`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  decideGate: (
+    sessionId: string,
+    gateId: string,
+    decision: "approve" | "reject",
+    answer?: string
+  ) =>
     request<Session>(`/api/sessions/${sessionId}/gates/${gateId}/${decision}`, {
       method: "POST",
+      body: answer ? JSON.stringify({ answer }) : undefined,
     }),
 };

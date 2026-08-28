@@ -11,6 +11,8 @@ interface CostBarProps {
   onPause: () => void;
   onResume?: () => void;
   onStop: () => void;
+  onNewSession?: () => void;
+  onRevise?: () => void;
 }
 
 export function CostBar({
@@ -24,6 +26,8 @@ export function CostBar({
   onPause,
   onResume,
   onStop,
+  onNewSession,
+  onRevise,
 }: CostBarProps) {
   const isPaused = status === "paused" || status === "awaiting_approval";
   const isFinished = status === "done" || status === "error" || status === "limit_reached";
@@ -49,17 +53,35 @@ export function CostBar({
         </div>
       </div>
       <div className="session-actions">
-        <button
-          className="button-quiet"
-          type="button"
-          disabled={isFinished || status === "awaiting_approval"}
-          onClick={isPaused ? onResume : onPause}
-        >
-          {isPaused ? "Weiter" : "Pause"}
-        </button>
-        <button className="button-danger" type="button" disabled={isFinished} onClick={onStop}>
-          Stopp
-        </button>
+        {isFinished ? (
+          <>
+            {onRevise && (
+              <button className="button-approve" type="button" onClick={onRevise}>
+                Revision
+              </button>
+            )}
+            <button className="button-quiet" type="button" onClick={onNewSession}>
+              Übersicht
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              className="button-quiet"
+              type="button"
+              disabled={status === "awaiting_approval"}
+              onClick={isPaused ? onResume : onPause}
+            >
+              {isPaused ? "Weiter" : "Pause"}
+            </button>
+            <button className="button-danger" type="button" onClick={onStop}>
+              Stopp
+            </button>
+            <button className="button-quiet" type="button" onClick={onNewSession}>
+              Übersicht
+            </button>
+          </>
+        )}
       </div>
     </footer>
   );

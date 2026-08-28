@@ -31,7 +31,7 @@ Kopiere `.env.example` nach `.env` im Repo-Root (wird vom Server via `dotenv` ge
 |----------|--------------|
 | `LLM_PROVIDER` | `mock` (Standard, keine API-Kosten) oder `gemini` |
 | `GEMINI_API_KEY` | Nur bei `gemini` erforderlich |
-| `GEMINI_MODEL` | z. B. `gemini-2.5-flash` |
+| `GEMINI_MODEL` | Standard: `gemini-3.1-flash-lite` (günstig, für neue Keys verfügbar). Teurer: `gemini-3.6-flash`. `gemini-2.5-flash*` oft gesperrt. |
 | `PORT` | API-Port (Standard: `8787`) |
 
 ### Mock-Mode
@@ -46,8 +46,10 @@ Der Mock-Provider liefert deterministische Antworten inkl. Gate-Payloads — ide
 
 | Limit | UI-Default | Server-Fallback |
 |-------|------------|-----------------|
-| `maxTurns` | 100 | 100 |
+| `maxTurns` | 40 | 40 |
 | `maxAgents` | 8 | 8 |
+| Soft-Kosten | $0.50 | $0.50 |
+| Hard-Kosten | $2.00 | $2.00 |
 
 Kosten werden nach jedem Turn aus `usageMetadata` berechnet; unbekannte Modelle → „Kosten unbekannt“.
 

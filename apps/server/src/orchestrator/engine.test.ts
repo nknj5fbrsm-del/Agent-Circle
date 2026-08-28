@@ -218,7 +218,7 @@ describe("OrchestratorEngine", () => {
 
     expect(getSession(session.id)).toMatchObject({
       status: "running",
-      maxTurns: 101,
+      maxTurns: 41,
       pendingGate: null,
     });
   });
@@ -229,7 +229,7 @@ describe("OrchestratorEngine", () => {
       complete: vi.fn(async () => ({
         text: JSON.stringify({
           gate: "finish",
-          summary: "Finish now",
+          summary: "Done?",
           payload: {},
         }),
         usage,
@@ -242,10 +242,65 @@ describe("OrchestratorEngine", () => {
     const gateId = getSession(session.id)?.pendingGate?.id;
     engine.rejectGate(session.id, gateId!);
 
-    expect(getSession(session.id)).toMatchObject({
-      status: "running",
-      pendingGate: null,
+    expect(getSession(session.id)?.status).toBe("running");
+    expect(getSession(session.id)?.pendingGate).toBeNull();
+  });
+
+  it("records user answers for ask_user gates", async () => {
+    const { session, agents } = createTestSession();
+    const provider: LlmProvider = {
+      complete: vi.fn(async () => ({
+        text: JSON.stringify({
+          gate: "ask_user",
+          summary: "Zielgruppe klären",
+          payload: { question: "Wer ist die Zielgruppe?" },
+          message: "Ich brauche Input vom Nutzer.",
+        }),
+        usage,
+      })),
+    };
+    const engine = new OrchestratorEngine(provider);
+
+    engine.startSession(session.id);
+    await engine.tick(session.id);
+
+    const gate = getSession(session.id)?.pendingGate;
+    expect(gate?.kind).toBe("ask_user");
+    expect(gate?.payload.fromAgentId).toBe(agents[0].id);
+
+    engine.approveGate(session.id, gate!.id, {
+      answer: "Berufspendler 25–45",
     });
+
+    expect(getSession(session.id)?.status).toBe("running");
+    expect(listMessages(session.id).at(-1)).toMatchObject({
+      type: "user",
+      body: "Berufspendler 25–45",
+      toAgentId: agents[0].id,
+    });
+  });
+
+  it("skips ask_user gates when the user rejects", async () => {
+    const { session } = createTestSession();
+    const provider: LlmProvider = {
+      complete: vi.fn(async () => ({
+        text: JSON.stringify({
+          gate: "ask_user",
+          summary: "Budget?",
+          payload: { question: "Wie hoch ist das Budget?" },
+        }),
+        usage,
+      })),
+    };
+    const engine = new OrchestratorEngine(provider);
+
+    engine.startSession(session.id);
+    await engine.tick(session.id);
+    const gateId = getSession(session.id)?.pendingGate?.id;
+    engine.rejectGate(session.id, gateId!);
+
+    expect(getSession(session.id)?.status).toBe("running");
+    expect(listMessages(session.id).at(-1)?.body).toContain("übersprungen");
   });
 
   it("approves focus_change with an agentId", async () => {
@@ -377,6 +432,142 @@ describe("OrchestratorEngine", () => {
 
     expect(getSession(session.id)?.status).toBe("done");
     expect(getSession(session.id)?.pendingGate).toBeNull();
+    expect(listMessages(session.id)[0].body).toBe("The launch plan is complete");
+  });
+
+  it("blocks early suno result updates and finish gates", async () => {
+    const { session } = createSession({
+      title: "Song",
+      goal: "R&B Track",
+      topic: "brainstorm",
+      maxTurns: 40,
+      maxAgents: 8,
+      agents: [
+        { name: "Lyrik", role: "Lyriker:in", focus: "Text", avatarKey: "L" },
+        { name: "Regie", role: "Regie", focus: "Struktur", avatarKey: "R" },
+        { name: "Melodie", role: "Komposition", focus: "Form", avatarKey: "M" },
+        {
+          name: "Produzent:in",
+          role: "Qualität",
+          focus: "Kritik",
+          avatarKey: "P",
+        },
+        {
+          name: "Suno Prompt",
+          role: "Suno-Monteur",
+          focus: "Style",
+          avatarKey: "S",
+        },
+      ],
+    });
+    const provider: LlmProvider = {
+      complete: vi.fn(async () => ({
+        text: JSON.stringify({
+          gate: "finish",
+          summary: "Zu früh fertig",
+          payload: {},
+          result: "## Style Prompt\nDone",
+          message: "Mein Band-Beitrag",
+        }),
+        usage,
+      })),
+    };
+    const engine = new OrchestratorEngine(provider);
+
+    engine.startSession(session.id);
+    await engine.tick(session.id);
+
+    expect(getSession(session.id)?.resultMarkdown).toContain("## Entscheidungen");
+    expect(getSession(session.id)?.resultMarkdown).not.toContain("Done");
+    expect(getSession(session.id)?.pendingGate).toBeNull();
+    expect(listMessages(session.id)[0].body).toContain("Mein Band-Beitrag");
+    expect(listMessages(session.id)[0].body).toContain("⚠️");
+  });
+
+  it("blocks early app result updates and finish gates", async () => {
+    const { session } = createSession({
+      title: "App",
+      goal: "Pendler App",
+      topic: "project",
+      maxTurns: 40,
+      maxAgents: 8,
+      agents: [
+        { name: "Produkt", role: "PO", focus: "Scope", avatarKey: "P" },
+        { name: "Nutzer:in", role: "User", focus: "Klarheit", avatarKey: "N" },
+        { name: "UX", role: "UX", focus: "UI", avatarKey: "U" },
+        { name: "Technik", role: "Arch", focus: "Stack", avatarKey: "T" },
+        {
+          name: "Spec-Monteur",
+          role: "Spec",
+          focus: "Paket",
+          avatarKey: "S",
+        },
+      ],
+    });
+    const provider: LlmProvider = {
+      complete: vi.fn(async () => ({
+        text: JSON.stringify({
+          gate: "finish",
+          summary: "Zu früh",
+          payload: {},
+          result: "## Produkt-Spec\nDone",
+          message: "Mein Beitrag",
+        }),
+        usage,
+      })),
+    };
+    const engine = new OrchestratorEngine(provider);
+
+    engine.startSession(session.id);
+    await engine.tick(session.id);
+
+    expect(getSession(session.id)?.resultMarkdown).toContain("## User Journey");
+    expect(getSession(session.id)?.resultMarkdown).not.toContain("Done");
+    expect(getSession(session.id)?.pendingGate).toBeNull();
+    expect(listMessages(session.id)[0].body).toContain("Mein Beitrag");
+    expect(listMessages(session.id)[0].body).toContain("⚠️");
+  });
+
+  it("rejects finish from non-assembler with timeline warning", async () => {
+    const { session } = createSession({
+      title: "App",
+      goal: "Pendler App",
+      topic: "project",
+      maxTurns: 40,
+      maxAgents: 8,
+      agents: [
+        { name: "Produkt", role: "PO", focus: "Scope", avatarKey: "P" },
+        { name: "Nutzer:in", role: "User", focus: "Klarheit", avatarKey: "N" },
+        { name: "UX", role: "UX", focus: "UI", avatarKey: "U" },
+        { name: "Technik", role: "Arch", focus: "Stack", avatarKey: "T" },
+        {
+          name: "Spec-Monteur",
+          role: "Spec",
+          focus: "Paket",
+          avatarKey: "S",
+        },
+      ],
+    });
+    // Advance turnCount into review by ticking with plain text first... 
+    // Simpler: mock provider and manually we need turnCount high.
+    // Use many plain ticks then finish from Produkt.
+    const provider: LlmProvider = {
+      complete: vi.fn(async () => ({
+        text: JSON.stringify({
+          gate: "finish",
+          summary: "Ich schließe ab",
+          payload: {},
+          message: "Freigabe von Produkt",
+        }),
+        usage,
+      })),
+    };
+    const engine = new OrchestratorEngine(provider);
+    engine.startSession(session.id);
+    await engine.tick(session.id);
+
+    expect(getSession(session.id)?.pendingGate).toBeNull();
+    expect(listMessages(session.id)[0].body).toContain("Nur Spec-Monteur");
   });
 
   it("always passes the session goal and selected agent focus to the provider", async () => {
@@ -395,5 +586,83 @@ describe("OrchestratorEngine", () => {
         agentFocus: agents[0].focus,
       })
     );
+  });
+
+  it("stores a living result document from JSON and keeps a timeline note", async () => {
+    const { session } = createTestSession();
+    const provider: LlmProvider = {
+      complete: vi.fn(async () => ({
+        text: JSON.stringify({
+          result: "# Kapitel 1\n\nDie Bühne ist dunkel.",
+          message: "Erstes Kapitel angelegt.",
+        }),
+        usage,
+      })),
+    };
+    const engine = new OrchestratorEngine(provider);
+
+    engine.startSession(session.id);
+    await engine.tick(session.id);
+
+    expect(getSession(session.id)?.resultMarkdown).toBe(
+      "# Kapitel 1\n\nDie Bühne ist dunkel."
+    );
+    expect(listMessages(session.id)[0].body).toBe("Erstes Kapitel angelegt.");
+    expect(provider.complete).toHaveBeenCalledWith(
+      expect.objectContaining({ currentResult: "" })
+    );
+  });
+
+  it("keeps a previous result when a later turn has no result JSON", async () => {
+    const { session } = createTestSession();
+    const provider: LlmProvider = {
+      complete: vi
+        .fn()
+        .mockResolvedValueOnce({
+          text: JSON.stringify({ result: "Stand A", message: "A" }),
+          usage,
+        })
+        .mockResolvedValueOnce({
+          text: "Nur Diskussion.",
+          usage,
+        }),
+    };
+    const engine = new OrchestratorEngine(provider);
+
+    engine.startSession(session.id);
+    await engine.tick(session.id);
+    await engine.tick(session.id);
+
+    expect(getSession(session.id)?.resultMarkdown).toBe("Stand A");
+    expect(listMessages(session.id)[1].body).toBe("Nur Diskussion.");
+    expect(provider.complete).toHaveBeenLastCalledWith(
+      expect.objectContaining({ currentResult: "Stand A" })
+    );
+  });
+
+  it("starts a same-session revision with brief and extra turns", async () => {
+    const { session } = createTestSession(5);
+    const provider: LlmProvider = {
+      complete: vi.fn(async () => ({ text: "ok", usage })),
+    };
+    const engine = new OrchestratorEngine(provider);
+
+    engine.startSession(session.id);
+    await engine.tick(session.id);
+    engine.stop(session.id);
+
+    const revised = engine.revise(session.id, {
+      brief: "Dark Mode ergänzen",
+      extraTurns: 15,
+    });
+
+    expect(revised.status).toBe("running");
+    expect(revised.maxTurns).toBe(20);
+    expect(revised.revisionBrief).toBe("Dark Mode ergänzen");
+    expect(revised.revisionAnchorTurn).toBe(1);
+    expect(listMessages(session.id).at(-1)).toMatchObject({
+      type: "system",
+      body: expect.stringContaining("Dark Mode ergänzen"),
+    });
   });
 });
